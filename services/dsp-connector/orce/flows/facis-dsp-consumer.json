@@ -21,8 +21,12 @@
     "x": 250,
     "y": 80,
     "wires": [
-      [],
-      []
+      [
+        "dsp-consumer-response"
+      ],
+      [
+        "dsp-consumer-http-transfer-create"
+      ]
     ]
   },
   {
@@ -40,8 +44,12 @@
     "x": 250,
     "y": 160,
     "wires": [
-      [],
-      []
+      [
+        "dsp-consumer-response"
+      ],
+      [
+        "dsp-consumer-http-transfer-get"
+      ]
     ]
   },
   {
@@ -59,8 +67,12 @@
     "x": 250,
     "y": 240,
     "wires": [
-      [],
-      []
+      [
+        "dsp-consumer-response"
+      ],
+      [
+        "dsp-consumer-http-data-pull"
+      ]
     ]
   },
   {
@@ -78,9 +90,15 @@
     "x": 250,
     "y": 320,
     "wires": [
-      [],
-      [],
-      []
+      [
+        "dsp-consumer-response"
+      ],
+      [
+        "dsp-consumer-response"
+      ],
+      [
+        "dsp-consumer-split"
+      ]
     ]
   },
   {
@@ -98,7 +116,153 @@
     "x": 250,
     "y": 400,
     "wires": [
+      [
+        "dsp-consumer-kafka-out"
+      ]
+    ]
+  },
+  {
+    "id": "dsp-consumer-in",
+    "type": "http in",
+    "z": "tab-dsp-consumer",
+    "name": "POST /dsp/ingest",
+    "url": "/dsp/ingest",
+    "method": "post",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 130,
+    "y": 80,
+    "wires": [
+      [
+        "dsp-consumer-prep-transfer-fn"
+      ]
+    ]
+  },
+  {
+    "id": "dsp-consumer-http-transfer-create",
+    "type": "http request",
+    "z": "tab-dsp-consumer",
+    "name": "POST provider /dsp/transfers",
+    "method": "use",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 620,
+    "y": 80,
+    "wires": [
+      [
+        "dsp-consumer-prep-get-transfer-fn"
+      ]
+    ]
+  },
+  {
+    "id": "dsp-consumer-http-transfer-get",
+    "type": "http request",
+    "z": "tab-dsp-consumer",
+    "name": "GET provider /dsp/transfers/:id",
+    "method": "use",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 620,
+    "y": 160,
+    "wires": [
+      [
+        "dsp-consumer-extract-access-fn"
+      ]
+    ]
+  },
+  {
+    "id": "dsp-consumer-http-data-pull",
+    "type": "http request",
+    "z": "tab-dsp-consumer",
+    "name": "GET access.url (the data pull)",
+    "method": "use",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 620,
+    "y": 240,
+    "wires": [
+      [
+        "dsp-consumer-prep-envelope-meta-fn"
+      ]
+    ]
+  },
+  {
+    "id": "dsp-consumer-split",
+    "type": "split",
+    "z": "tab-dsp-consumer",
+    "name": "",
+    "splt": "\\n",
+    "spltType": "str",
+    "arraySplt": 1,
+    "arraySpltType": "len",
+    "stringSplt": "\\n",
+    "addname": "",
+    "x": 620,
+    "y": 400,
+    "wires": [
+      [
+        "dsp-consumer-build-envelope-fn"
+      ]
+    ]
+  },
+  {
+    "id": "dsp-consumer-kafka-broker-config",
+    "type": "kafka-broker",
+    "z": "",
+    "name": "FACIS Stackable Kafka Cluster (DSP ingest)",
+    "broker": "${SFTP_KAFKA_BROKERS}",
+    "clientid": "facis-orce-dsp-consumer",
+    "securityProtocol": "ssl",
+    "sslCaLocation": "/etc/kafka-certs/ca.crt",
+    "sslCertLocation": "/etc/kafka-certs/tls.crt",
+    "sslKeyLocation": "/etc/kafka-certs/tls.key"
+  },
+  {
+    "id": "dsp-consumer-kafka-out",
+    "type": "rdkafka out",
+    "z": "tab-dsp-consumer",
+    "name": "${DSP_INGEST_TOPIC}",
+    "broker": "dsp-consumer-kafka-broker-config",
+    "topic": "${DSP_INGEST_TOPIC}",
+    "x": 1000,
+    "y": 400,
+    "wires": [
       []
     ]
+  },
+  {
+    "id": "dsp-consumer-response",
+    "type": "http response",
+    "z": "tab-dsp-consumer",
+    "name": "ingest response",
+    "statusCode": "",
+    "headers": {},
+    "x": 900,
+    "y": 320,
+    "wires": []
   }
 ]
