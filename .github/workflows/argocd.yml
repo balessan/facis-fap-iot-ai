@@ -1,0 +1,50 @@
+name: Argo CD resources
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - "deployment/argocd/**"
+      - "services/*/helm/**"
+      - ".github/workflows/argocd.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "deployment/argocd/**"
+      - "services/*/helm/**"
+      - ".github/workflows/argocd.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.0
+
+      - name: Install dependencies
+        run: pip install -r deployment/argocd/requirements.txt
+
+      - name: Get Argo CD's schemas (3.5.3, the version the Easy Stack Builder installs)
+        env:
+          COMMIT: c9c369efcc5b2a0bd720803f8d14a1c3eaddf579
+        run: |
+          mkdir -p "${RUNNER_TEMP}/crds"
+          for kind in application appproject; do
+            curl -fsSL --retry 3 -o "${RUNNER_TEMP}/crds/${kind}-crd.yaml" \
+              "https://raw.githubusercontent.com/argoproj/argo-cd/${COMMIT}/manifests/crds/${kind}-crd.yaml"
+          done
+
+      - name: Check the resources
+        run: python3 deployment/argocd/check.py --schemas "${RUNNER_TEMP}/crds"

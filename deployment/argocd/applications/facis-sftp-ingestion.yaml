@@ -1,0 +1,32 @@
+# Secrets to create first in the namespace: facis-orce-admin (key token),
+# facis-sftp-ingestion-credentials (key sftp_password), facis-sftp-orce-env.
+# Every sync deploys the flows to the shared ORCE.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: facis-sftp-ingestion
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: facis-iot-ai
+spec:
+  project: facis-iot-ai
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: orce
+  source:
+    repoURL: https://github.com/eclipse-xfsc/facis-fap-iot-ai.git
+    targetRevision: REPLACE_WITH_REVIEWED_COMMIT_SHA
+    path: services/sftp-ingestion-service/helm/facis-sftp-ingestion
+    helm:
+      releaseName: facis-sftp-ingestion
+      values: |
+        sftp:
+          renderSecret: false
+        orcePodEnv:
+          renderSecret: false
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false
+      - FailOnSharedResource=true
+      # the flow ConfigMaps are too large for the client-side apply annotation
+      - ServerSideApply=true
