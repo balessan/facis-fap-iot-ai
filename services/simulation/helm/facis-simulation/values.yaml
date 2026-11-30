@@ -33,8 +33,8 @@ orceFlowDeploy:
   flowsDir: orce-flows
   # -- Container image used by the deployment Job (must include curl + jq)
   jobImage:
-    repository: alpine/curl
-    tag: "8.10.1"
+    repository: badouralix/curl-jq
+    tag: "alpine@sha256:e1f1e84c4c23c24d665cd9243dcf7fa531965a0b37b89a64cabca847d834dd62"
     pullPolicy: IfNotPresent
   # -- Optional initial wait for the ORCE pod readiness probe (seconds)
   preDeploySleepSeconds: 5
