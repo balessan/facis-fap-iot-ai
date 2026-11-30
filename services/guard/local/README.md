@@ -164,6 +164,9 @@ export WALLET_FILE="$HOME/.guard-local-test-wallet.json"
 
 ## B3. Connect the two
 
+The W-Stack needs its test issuer, which its `up.sh` deploys. On a W-Stack brought up before that
+existed, run `infrastructure/wstack/local/issuer/deploy.sh` first, and leave `VCT` unset.
+
 ```bash
 cd services/guard/local
 wstack/connect-clusters.sh       # the guard's node joins the W-Stack's Docker network
@@ -190,10 +193,21 @@ To go back to level 1, run `./up.sh` without them.
 PRESENT_CMD=wstack/wallet-present.sh E2E_HOLDER="$(node test-wallet.js holder)" ./e2e.sh
 ```
 
+Without `PRESENT_CMD`, the check plays the stub verifier of Part A, and every login of a level 2 guard
+fails with `stub-unreachable`. `services/ai-insight-service/orce/local/guard-roles-check.sh` needs it
+too, as an absolute path.
+
 Expect `14 passed, 3 skipped`. The skipped cases are those the wallet can't play: a revoked
 credential, an untrusted issuer, and therefore the lockout.
 
 ## B6. Log in from a browser
+
+**With walt.id's web wallet**, as a user would: start it and the issuing page, then follow "Show it:
+issue, receive, log in" in
+[`infrastructure/wstack/local/README.md`](../../../infrastructure/wstack/local/README.md). The login
+page's **Open walt.id** button needs nothing more than step B4.
+
+**With the test wallet**, from a terminal:
 
 1. Have the W-Stack issue a credential to the wallet: `wstack/issue.sh '["data_analyst"]'`.
 2. Open the UI or the URL of step 5.
