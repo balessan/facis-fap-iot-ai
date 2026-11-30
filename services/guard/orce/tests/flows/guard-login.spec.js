@@ -720,3 +720,19 @@ test('look: the login and error pages carry the FACIS logo and the shared styles
     assert.ok(r.result.payload.includes('<img class="logo"'));
     assert.ok(r.result.headers['content-security-policy'].includes('img-src data:'));
 });
+
+test('an expired, unknown or used challenge says so; another 401 is an unavailable server', async () => {
+    const c = await configured();
+    for (const node of ['guard-login-request', 'guard-consent-accept']) {
+        const answer = async (statusCode, payload) => {
+            const r = await run(c, node, { _guard: { challenge: 'x', consentChallenge: 'x' }, statusCode, payload });
+            return r.result[1]._guardError;
+        };
+        for (const [code, body] of [[401, { error: 'request_unauthorized', error_hint: 'The login request has expired, please try again.' }], [404, {}], [410, {}]]) {
+            assert.deepEqual([(await answer(code, body)).code, (await answer(code, body)).title], [410, 'Login request expired'], node + ' ' + code);
+        }
+        for (const [code, body] of [[401, {}], [401, 'x'], [401, null], [500, { error: 'request_unauthorized' }], ['ECONNREFUSED', 'x']]) {
+            assert.equal((await answer(code, body)).code, 502, node + ' ' + code);
+        }
+    }
+});
