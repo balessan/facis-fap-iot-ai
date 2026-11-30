@@ -1,0 +1,33 @@
+# Secrets to create first in the namespace: facis-dsp-connector-dsp-secrets,
+# facis-dsp-connector-orce-admin (key token), facis-kafka-certs and, while the
+# connector issues its own credential, facis-dsp-connector-identity-key.
+# An installation that already exists needs a reviewed migration, see README.md.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: facis-dsp-connector
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: facis-iot-ai
+spec:
+  project: facis-iot-ai
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: orce
+  source:
+    repoURL: https://github.com/eclipse-xfsc/facis-fap-iot-ai.git
+    targetRevision: REPLACE_WITH_REVIEWED_COMMIT_SHA
+    path: services/dsp-connector/helm/facis-dsp-connector
+    helm:
+      releaseName: facis-dsp-connector
+      values: |
+        dsp:
+          renderSecret: false
+        dedicatedOrce:
+          renderAdminSecret: false
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false
+      - FailOnSharedResource=true
+      # the flow ConfigMaps are too large for the client-side apply annotation
+      - ServerSideApply=true

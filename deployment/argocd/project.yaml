@@ -1,0 +1,21 @@
+# The only things these Applications may do: deploy this repository's charts
+# into the listed namespaces. No cluster-scoped resource, and no Secret: secrets
+# are created in the cluster, never rendered from Git.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: facis-iot-ai
+  namespace: argocd
+spec:
+  description: IoT & AI services (charts of facis-fap-iot-ai)
+  sourceRepos:
+    - https://github.com/eclipse-xfsc/facis-fap-iot-ai.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: orce
+    - server: https://kubernetes.default.svc
+      namespace: guard
+  clusterResourceWhitelist: []
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: Secret

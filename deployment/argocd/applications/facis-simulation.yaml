@@ -1,0 +1,28 @@
+# Secret to create first in the namespace: facis-orce-admin (key token).
+# Every sync deploys the flows to the shared ORCE.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: facis-simulation
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: facis-iot-ai
+spec:
+  project: facis-iot-ai
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: orce
+  source:
+    repoURL: https://github.com/eclipse-xfsc/facis-fap-iot-ai.git
+    targetRevision: REPLACE_WITH_REVIEWED_COMMIT_SHA
+    path: services/simulation/helm/facis-simulation
+    helm:
+      releaseName: facis-simulation
+      values: |
+        compatibilityMode: orce
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false
+      - FailOnSharedResource=true
+      # the flow ConfigMaps are too large for the client-side apply annotation
+      - ServerSideApply=true

@@ -1,0 +1,51 @@
+# Needs the guard's chart (services/guard). Replace the example hosts, the
+# tenant and the permission set. To create first in the namespace: the Secrets
+# guard-hydra, guard-postgres, guard-login and guard-tls, and the ConfigMap
+# facis-policy-bundle (services/guard/README.md).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: facis-guard
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: facis-iot-ai
+spec:
+  project: facis-iot-ai
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: guard
+  source:
+    repoURL: https://github.com/eclipse-xfsc/facis-fap-iot-ai.git
+    targetRevision: REPLACE_WITH_REVIEWED_COMMIT_SHA
+    path: services/guard/helm/facis-guard
+    helm:
+      releaseName: facis-guard
+      values: |
+        publicUrl: https://login.example.org
+        existingSecrets:
+          hydra: guard-hydra
+          postgres: guard-postgres
+          loginProvider: guard-login
+        clients:
+          - clientId: facis-ai-insight-ui
+            name: AI Insight
+            redirectUris: [https://app.example.org/orce/aiInsight/]
+            postLogoutRedirectUris: [https://app.example.org/orce/aiInsight/]
+            audience: [facis-ai-insight]
+            allowedCorsOrigins: [https://app.example.org]
+        loginProvider:
+          verifier:
+            url: https://verifier.example.org
+            tenant: REPLACE_TENANT
+            permissionSet: REPLACE_PERMISSION_SET
+          statusListOrigins: [https://issuer.example.org]
+        policyEngine:
+          bundleConfigMap: facis-policy-bundle
+        ingress:
+          tlsSecretName: guard-tls
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false
+      - FailOnSharedResource=true
+      # the flow ConfigMaps are too large for the client-side apply annotation
+      - ServerSideApply=true
