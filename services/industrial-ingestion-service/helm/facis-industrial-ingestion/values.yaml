@@ -14,8 +14,8 @@ orceFlowDeploy:
   adminTokenSecret: facis-orce-admin
   flowsDir: orce-flows
   jobImage:
-    repository: alpine/curl
-    tag: "8.10.1"
+    repository: badouralix/curl-jq
+    tag: "alpine@sha256:e1f1e84c4c23c24d665cd9243dcf7fa531965a0b37b89a64cabca847d834dd62"
     pullPolicy: IfNotPresent
   preDeploySleepSeconds: 5
 
