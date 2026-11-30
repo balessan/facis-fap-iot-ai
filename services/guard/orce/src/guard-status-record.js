@@ -84,11 +84,12 @@ const sdJwt = (compact) => {
     if ((ip._sd_alg || 'sha-256') !== 'sha-256') return { error: 'SD-JWT digest algorithm not supported' };
     if (!eq(kp.sd_hash, sha256(ijwt + '~' + discs.map((d) => d + '~').join('')))) return { error: 'key binding does not cover the presented disclosures' };
     // claims: only disclosures whose digest the issuer signed
-    const byDigest = {};
+    const byDigest = new Map();
     for (const d of discs) {
         const arr = b64json(d);
         if (!Array.isArray(arr) || (arr.length !== 3 && arr.length !== 2)) return { error: 'SD-JWT disclosure not readable' };
-        byDigest[sha256(d)] = arr;
+        if (arr.length === 3 && typeof arr[1] !== 'string') return { error: 'SD-JWT disclosure not readable' };
+        byDigest.set(sha256(d), arr);
     }
     // each digest is used at most once, as the format requires, and the depth is
     // bounded: otherwise a few nested disclosures cost exponential time
@@ -100,7 +101,7 @@ const sdJwt = (compact) => {
             const out = [];
             for (const x of v) {
                 if (x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).length === 1 && typeof x['...'] === 'string') {
-                    const dd = byDigest[x['...']];
+                    const dd = byDigest.get(x['...']);
                     if (dd && dd.length === 2) { use(x['...']); out.push(resolve(dd[1], depth + 1)); }
                 } else out.push(resolve(x, depth + 1));
             }
@@ -108,10 +109,15 @@ const sdJwt = (compact) => {
         }
         if (v && typeof v === 'object') {
             const out = {};
-            for (const [k, x] of Object.entries(v)) if (k !== '_sd' && k !== '_sd_alg') out[k] = resolve(x, depth + 1);
+            // a name is set once: a disclosure never replaces a claim the issuer signed
+            const put = (k, x) => {
+                if (k === '__proto__' || Object.prototype.hasOwnProperty.call(out, k)) throw new Error('claim name not acceptable');
+                out[k] = resolve(x, depth + 1);
+            };
+            for (const [k, x] of Object.entries(v)) if (k !== '_sd' && k !== '_sd_alg') put(k, x);
             for (const dg of Array.isArray(v._sd) ? v._sd : []) {
-                const dd = byDigest[dg];
-                if (dd && dd.length === 3 && !['_sd', '...'].includes(dd[1])) { use(dg); out[dd[1]] = resolve(dd[2], depth + 1); }
+                const dd = byDigest.get(dg);
+                if (dd && dd.length === 3 && !['_sd', '...'].includes(dd[1])) { use(dg); put(dd[1], dd[2]); }
             }
             return out;
         }
@@ -119,7 +125,7 @@ const sdJwt = (compact) => {
     };
     let claims;
     try { claims = resolve(ip); } catch (e) { return { error: 'SD-JWT disclosures not acceptable' }; }
-    if (used.size !== Object.keys(byDigest).length) return { error: 'SD-JWT disclosure not committed by the issuer' };
+    if (used.size !== byDigest.size) return { error: 'SD-JWT disclosure not committed by the issuer' };
     const jwk = ip.cnf && ip.cnf.jwk;
     if (!jwk || typeof jwk !== 'object') return { error: 'SD-JWT credential binds no holder key' };
     // the key-binding JWT is signed by the bound key

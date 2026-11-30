@@ -736,3 +736,17 @@ test('an expired, unknown or used challenge says so; another 401 is an unavailab
         }
     }
 });
+
+test('status: a disclosure neither replaces a claim the issuer signed nor sets a prototype', async () => {
+    const sha = (x) => crypto.createHash('sha256').update(x, 'ascii').digest('base64url');
+    for (const [name, value] of [['roles', ['administrator']], ['__proto__', { roles: ['administrator'] }], [5, 'x']]) {
+        const d = b64u(['salt', name, value]);
+        const ijwt = jwt({ iss: ISSUER, roles: ['data_analyst'], _sd: [sha(d)], cnf: { jwk: ISSUER_KEYS.publicKey.export({ format: 'jwk' }) } });
+        const body = ijwt + '~' + d + '~';
+        const c = await configured();
+        const s = await startLogin(c);
+        const p = await poll(c, s.id, record(body + jwt({ nonce: 'nonce-1', aud: VERIFIER_CLIENT, sd_hash: sha(body) })));
+        const reason = p.refused && p.refused._guard.refusal.reason;
+        assert.ok(reason && /not acceptable|not readable/.test(reason), String(name) + ': ' + reason);
+    }
+});

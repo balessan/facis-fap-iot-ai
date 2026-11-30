@@ -1,8 +1,7 @@
 // The status list of the presented credential, signed by the credential's
 // issuer: the JWT's kid is a key of the issuer's DID document (just fetched),
 // the signature is checked with it, and the list is the one the credential
-// points to. An unsigned list is refused: whoever could change it on the way
-// could make a revoked credential pass. Accepted shapes:
+// points to. An unsigned list is refused. Accepted shapes:
 //   - IETF Token Status List (JWT): status_list {bits, lst = base64url(zlib)}.
 //     The format reads entries from the least significant bit; the W-Stack's
 //     status service fills them from the most significant one
