@@ -1,35 +1,143 @@
-name: Docker and Helm
+name: Publish images and charts
+
+# Builds every image and packages every chart of the repository.
+#   pull request:             build and package only, nothing is pushed
+#   release (SemVer tag):     push at that version
+#   manual run:               push at 0.0.0-sha.<commit>, a development version
+#
+# Registry: GHCR with the job's own token by default (no secret needed). For
+# another registry set the repository variables PUBLISH_REGISTRY (host) and
+# PUBLISH_NAMESPACE (project or path), and the secrets PUBLISH_USERNAME and
+# PUBLISH_PASSWORD. See docs/ci-cd.md.
 
 on:
   release:
     types: [published]
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "services/*/Dockerfile"
+      - "services/*/orce/Dockerfile"
+      - "services/*/helm/**"
+      - "ops/release/**"
+      - ".github/workflows/publish.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  dockerbuild-simulation:
-    uses: eclipse-xfsc/dev-ops/.github/workflows/dockerbuild.yml@main
-    secrets: inherit
-    with:
-      dockerfile: "services/simulation/Dockerfile"
-      harbor_config: "deployment/harbor.config"
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      registry: ${{ steps.target.outputs.registry }}
+      namespace: ${{ steps.target.outputs.namespace }}
+    steps:
+      - uses: actions/checkout@v6
 
-  dockerbuild-ai-insight:
-    uses: eclipse-xfsc/dev-ops/.github/workflows/dockerbuild.yml@main
-    secrets: inherit
-    with:
-      dockerfile: "services/ai-insight-service/Dockerfile"
-      harbor_config: "deployment/harbor.config"
+      - name: Test the version rules
+        run: ops/release/test-version.sh
 
-  dockerbuild-sftp-ingestion:
-    uses: eclipse-xfsc/dev-ops/.github/workflows/dockerbuild.yml@main
-    secrets: inherit
-    with:
-      dockerfile: "services/sftp-ingestion-service/Dockerfile"
-      harbor_config: "deployment/harbor.config"
+      - name: Version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: echo "version=$(ops/release/version.sh "${REF_TYPE}" "${REF_NAME}" "${GITHUB_SHA}")" >> "${GITHUB_OUTPUT}"
 
-  helm:
-    uses: eclipse-xfsc/dev-ops/.github/workflows/helm.yml@main
-    secrets: inherit
-    with:
-      buildContext: "deployment/helm"
-      harbor_config: "deployment/harbor.config"
+      - name: Target registry
+        id: target
+        env:
+          REGISTRY: ${{ vars.PUBLISH_REGISTRY || 'ghcr.io' }}
+          NAMESPACE: ${{ vars.PUBLISH_NAMESPACE || github.repository }}
+        run: |
+          echo "registry=${REGISTRY}" >> "${GITHUB_OUTPUT}"
+          echo "namespace=${NAMESPACE,,}" >> "${GITHUB_OUTPUT}"
+
+  images:
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: simulation-service, context: services/simulation }
+          - { name: simulation-orce, context: services/simulation/orce }
+          - { name: sftp-ingestion-service, context: services/sftp-ingestion-service }
+          - { name: ai-insight-orce, context: services/ai-insight-service/orce }
+          - { name: ai-insight-ui, context: services/ai-insight-ui }
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to the registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ needs.version.outputs.registry }}
+          username: ${{ needs.version.outputs.registry == 'ghcr.io' && github.actor || secrets.PUBLISH_USERNAME }}
+          password: ${{ needs.version.outputs.registry == 'ghcr.io' && github.token || secrets.PUBLISH_PASSWORD }}
+
+      - name: Build (and push, outside pull requests)
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ needs.version.outputs.registry }}/${{ needs.version.outputs.namespace }}/${{ matrix.name }}:${{ needs.version.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.version.outputs.version }}
+
+      - name: Record the digest
+        if: github.event_name != 'pull_request'
+        env:
+          IMAGE: ${{ needs.version.outputs.registry }}/${{ needs.version.outputs.namespace }}/${{ matrix.name }}
+          VERSION: ${{ needs.version.outputs.version }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "\`${IMAGE}:${VERSION}@${DIGEST}\`" >> "${GITHUB_STEP_SUMMARY}"
+
+  charts:
+    # after the images: a published chart never names an image that isn't there
+    needs: [version, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.0
+
+      - name: Lint and package
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: ops/release/package-charts.sh "${VERSION}" "${RUNNER_TEMP}/charts"
+
+      - name: Push
+        if: github.event_name != 'pull_request'
+        env:
+          REGISTRY: ${{ needs.version.outputs.registry }}
+          NAMESPACE: ${{ needs.version.outputs.namespace }}
+          REGISTRY_USERNAME: ${{ needs.version.outputs.registry == 'ghcr.io' && github.actor || secrets.PUBLISH_USERNAME }}
+          REGISTRY_PASSWORD: ${{ needs.version.outputs.registry == 'ghcr.io' && github.token || secrets.PUBLISH_PASSWORD }}
+        run: |
+          printf '%s' "${REGISTRY_PASSWORD}" | helm registry login "${REGISTRY}" --username "${REGISTRY_USERNAME}" --password-stdin
+          for chart in "${RUNNER_TEMP}"/charts/*.tgz; do
+            helm push "${chart}" "oci://${REGISTRY}/${NAMESPACE}/charts" 2>&1 | tee -a "${GITHUB_STEP_SUMMARY}"
+          done
