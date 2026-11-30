@@ -7,7 +7,15 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 link="$1"; case_json="${2:-{\}}"
 roles="$(jq -c '.roles // ["data_analyst"]' <<<"${case_json}")"
-if ! node "${here}/../test-wallet.js" has "${roles}"; then
+wallet() { node "${here}/../test-wallet.js" "$@"; }
+if ! wallet has "${roles}"; then
     "${here}/issue.sh" "${roles}" >&2
 fi
-exec node "${here}/../test-wallet.js" present "${link}" "${case_json}"
+rc=0; wallet present "${link}" "${case_json}" || rc=$?
+# 3: the wallet has such a credential, but of a type the request does not accept
+# (issued before the types changed): get one of the current type and try once more
+if [ "${rc}" = 3 ] && [ "$(jq 'has("revoked") or has("issuer")' <<<"${case_json}")" = false ]; then
+    "${here}/issue.sh" "${roles}" >&2
+    rc=0; wallet present "${link}" "${case_json}" || rc=$?
+fi
+exit "${rc}"
