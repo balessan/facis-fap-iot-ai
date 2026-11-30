@@ -3,14 +3,19 @@
 # and the guard need on a local W-Stack tenant, served on 443 with a
 # certificate they can verify.
 #
-# The tenant gateway of the W-Stack charts routes exact paths only. A wallet
-# also needs the nonce and credential endpoints the issuer advertises, and every
-# relying party needs to read the status lists the credentials point to. This
-# adds, on the tenant gateway (same listener, same request headers as the
+# The tenant gateway lacks routes the issuer advertises. The cause is upstream:
+# eclipse-xfsc/deployment lists them in XFSC/tenant/values/tenant-ocm-wstack-
+# values.yaml under "routes:", but the tenant chart reads "ocm_issuer", so the
+# tenant gets the chart's default list. Once that is fixed, most of this can go.
+# Until then a wallet needs the nonce and credential endpoints and the
+# authorization server's metadata, and every relying party needs to read the
+# status lists the credentials point to. This adds, on the tenant gateway (same listener, same request headers as the
 # tenant's issuer route):
 #   POST /api/nonce        -> issuance service  /v1/tenants/<tenant>/nonce
 #   POST /api/credential   -> issuance service  /v1/tenants/<tenant>/credential
 #   GET  /api/status/<id>  -> status list service /v1/tenants/<tenant>/status/<id>
+#   GET  /.well-known/oauth-authorization-server -> pre-authorization bridge
+#   GET  /api/schema/<type> -> the test issuer, when deployed: the credential types
 # and an ingress on 443 for the tenant host, with the TLS secret given, in front
 # of the gateway for /api/ and the issuer's metadata, so the public URLs the
 # W-Stack advertises answer as advertised.
@@ -45,8 +50,10 @@ headers="$(jq -c '[.spec.rules[].filters[]? | select(.type == "RequestHeaderModi
 gwsvc="$(k -n "${gwns}" get svc -l gateway.envoyproxy.io/owning-gateway-name -o jsonpath='{.items[0].metadata.name}')"
 [ -n "${gwsvc}" ] || { echo "no gateway service in ${gwns}" >&2; exit 1; }
 
+local_issuer=false
+k -n "${ns}" get svc local-issuer >/dev/null 2>&1 && local_issuer=true
 echo "== gateway routes (${ns}/${name})"
-jq -n --arg name "${name}" --arg h "${host}" --arg t "${tenant}" --argjson parent "${parent}" --argjson headers "${headers}" '
+jq -n --arg name "${name}" --arg h "${host}" --arg t "${tenant}" --argjson parent "${parent}" --argjson headers "${headers}" --argjson issuer "${local_issuer}" '
 def rule(method; type; path; rewrite; svc):
   {matches: [{method: method, path: {type: type, value: path}}],
    filters: [
@@ -58,7 +65,9 @@ def rule(method; type; path; rewrite; svc):
  spec: {parentRefs: $parent, hostnames: [$h], rules: [
    rule("POST"; "Exact"; "/api/nonce"; "/v1/tenants/\($t)/nonce"; "issuance-service"),
    rule("POST"; "Exact"; "/api/credential"; "/v1/tenants/\($t)/credential"; "issuance-service"),
-   rule("GET"; "PathPrefix"; "/api/status/"; "/v1/tenants/\($t)/status/"; "status-list-service")]}}' | k -n "${ns}" apply -f -
+   rule("GET"; "PathPrefix"; "/api/status/"; "/v1/tenants/\($t)/status/"; "status-list-service"),
+   rule("GET"; "Exact"; "/.well-known/oauth-authorization-server"; "/.well-known/oauth-authorization-server"; "pre-authorization-bridge-service"),
+   (if $issuer then rule("GET"; "PathPrefix"; "/api/schema/"; "/api/schema/"; "local-issuer") else empty end)]}}' | k -n "${ns}" apply -f -
 
 echo "== 443 ingress (${gwns}/${name}) -> ${gwsvc}"
 k -n "${src%%/*}" get secret "${src#*/}" -o json \
@@ -84,5 +93,6 @@ def p(path; type): {path: path, pathType: type, backend: {service: {name: $svc, 
    p("/api/"; "Prefix"),
    p("/.well-known/openid-credential-issuer"; "Exact"),
    p("/.well-known/openid-configuration"; "Exact"),
+   p("/.well-known/oauth-authorization-server"; "Exact"),
    p("/.well-known/jwks.json"; "Exact")]}}]}}' | k -n "${gwns}" apply -f -
 echo "public routes for ${host}: nonce, credential, status lists, issuer metadata on https://${host}/"

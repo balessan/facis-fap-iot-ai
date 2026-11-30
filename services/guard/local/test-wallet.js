@@ -96,7 +96,8 @@ async function receive(offerUri) {
             const cred = (r.json.credentials && r.json.credentials[0] && r.json.credentials[0].credential) || r.json.credential;
             w.credentials.push({ configuration: configId, format: conf.format, vct: conf.vct, credential: cred, received: new Date().toISOString() });
             save(w);
-            console.log(JSON.stringify({ received: configId, format: conf.format, holder: did(w.key) }));
+            const shown = conf.credential_metadata && conf.credential_metadata.display && conf.credential_metadata.display[0];
+            console.log(JSON.stringify({ received: configId, title: (shown && shown.name) || undefined, format: conf.format, holder: did(w.key) }));
             return;
         }
         last = r;

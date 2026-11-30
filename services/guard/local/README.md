@@ -150,7 +150,7 @@ add the guard's side:
 # from the W-Stack guide ("Use it from the guard's level-2 test")
 export WSTACK_CONTEXT=kind-wstack WSTACK_NODE=wstack-control-plane WSTACK_NETWORK=<...> WSTACK_NODE_IP=<...>
 export WSTACK_HOST=<...> TLS_SECRET=<...> CA_FILE=<...> NODE_EXTRA_CA_CERTS="$CA_FILE"
-export VERIFIER_URL=<...> VCT=<...> ORG_DID=<...> E2E_ISSUER=<...> E2E_ORG=<...>
+export VERIFIER_URL=<...> ORG_DID=<...> E2E_ISSUER=<...> E2E_ORG=<...>
 # the guard's side
 export KUBE_CONTEXT=kind-facis
 export FAP_NODE=facis-control-plane FAP_NODE_IP=<the address the guard's node gets on WSTACK_NETWORK>
@@ -198,7 +198,8 @@ credential, an untrusted issuer, and therefore the lockout.
 1. Have the W-Stack issue a credential to the wallet: `wstack/issue.sh '["data_analyst"]'`.
 2. Open the UI or the URL of step 5.
 3. Right-click **"Open a wallet on this device"** and copy the link.
-4. Run `node test-wallet.js present '<link>'`.
+4. Run `node test-wallet.js present '<link>' '{"roles":["data_analyst"]}'`. Without the roles, the
+   wallet presents its newest credential, which after `e2e.sh` has a role the UI doesn't allow.
 
 A phone can't scan the QR code here: the W-Stack has a private address and a local CA.
 
