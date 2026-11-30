@@ -15,7 +15,12 @@
 #   POST /api/credential   -> issuance service  /v1/tenants/<tenant>/credential
 #   GET  /api/status/<id>  -> status list service /v1/tenants/<tenant>/status/<id>
 #   GET  /.well-known/oauth-authorization-server -> pre-authorization bridge
-#   GET  /api/schema/<type> -> the test issuer, when deployed: the credential types
+#   With the test issuer (infrastructure/wstack/local/issuer):
+#   GET  /api/schema/<type> -> the test issuer: the credential types
+#   GET  /.well-known/openid-credential-issuer, GET /.well-known/oauth-authorization-
+#   server, POST /api/auth/token -> the test issuer, which corrects the W-Stack's
+#   answers for strict wallets. The method and header matches make these rules
+#   more specific than the tenant's own, so they win.
 # and an ingress on 443 for the tenant host, with the TLS secret given, in front
 # of the gateway for /api/ and the issuer's metadata, so the public URLs the
 # W-Stack advertises answer as advertised.
@@ -42,7 +47,7 @@ fi
 src="${TLS_SECRET:?set TLS_SECRET to namespace/name of a TLS secret for ${host}}"
 
 issuer_route="$(k -n "${ns}" get httproute -o json | jq -c --arg h "${host}" \
-    '[.items[] | select((.spec.hostnames // []) | index($h)) | select(.spec.rules[].matches[]?.path.value == "/.well-known/openid-credential-issuer")][0]')"
+    '[.items[] | select(.metadata.labels["app.kubernetes.io/part-of"] != "guard-local") | select((.spec.hostnames // []) | index($h)) | select(.spec.rules[].matches[]?.path.value == "/.well-known/openid-credential-issuer")][0]')"
 [ "${issuer_route}" != null ] || { echo "no issuer route for ${host} in ${ns}" >&2; exit 1; }
 parent="$(jq -c '.spec.parentRefs' <<<"${issuer_route}")"
 headers="$(jq -c '[.spec.rules[].filters[]? | select(.type == "RequestHeaderModifier")][0].requestHeaderModifier.set
@@ -66,8 +71,13 @@ def rule(method; type; path; rewrite; svc):
    rule("POST"; "Exact"; "/api/nonce"; "/v1/tenants/\($t)/nonce"; "issuance-service"),
    rule("POST"; "Exact"; "/api/credential"; "/v1/tenants/\($t)/credential"; "issuance-service"),
    rule("GET"; "PathPrefix"; "/api/status/"; "/v1/tenants/\($t)/status/"; "status-list-service"),
-   rule("GET"; "Exact"; "/.well-known/oauth-authorization-server"; "/.well-known/oauth-authorization-server"; "pre-authorization-bridge-service"),
-   (if $issuer then rule("GET"; "PathPrefix"; "/api/schema/"; "/api/schema/"; "local-issuer") else empty end)]}}' | k -n "${ns}" apply -f -
+   rule("GET"; "Exact"; "/.well-known/oauth-authorization-server"; (if $issuer then "/wallet/oauth-metadata" else "/.well-known/oauth-authorization-server" end); (if $issuer then "local-issuer" else "pre-authorization-bridge-service" end)),
+   (if $issuer then
+      rule("GET"; "PathPrefix"; "/api/schema/"; "/api/schema/"; "local-issuer"),
+      rule("GET"; "Exact"; "/.well-known/openid-credential-issuer"; "/wallet/issuer-metadata"; "local-issuer"),
+      (rule("POST"; "Exact"; "/api/auth/token"; "/wallet/token"; "local-issuer")
+        | .matches[0].headers = [{type: "RegularExpression", name: "content-type", value: "application/x-www-form-urlencoded.*"}])
+    else empty end)]}}' | k -n "${ns}" apply -f -
 
 echo "== 443 ingress (${gwns}/${name}) -> ${gwsvc}"
 k -n "${src%%/*}" get secret "${src#*/}" -o json \
