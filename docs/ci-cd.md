@@ -13,19 +13,36 @@ Triggered on pushes to `main`/`develop` and pull requests to `main`.
 
 | Job | Service | Steps |
 |-----|---------|-------|
-| `lint-simulation` | Simulation | ruff, black, mypy |
-| `lint-ai-insight` | AI Insight Service | ruff, black, mypy |
-| `test-simulation` | Simulation | Unit, integration, BDD tests + Codecov |
-| `test-ai-insight` | AI Insight Service | Unit, integration tests + Codecov |
-| `build` | All | Docker image build for simulation + AI insight (main branch only) |
+| `lint-simulation`, `test-simulation` | Simulation | ruff, black, mypy; unit, integration and BDD tests, Codecov |
+| `lint-sftp-ingestion`, `test-sftp-ingestion` | SFTP ingestion | ruff, black; tests, Codecov |
+| `test-orce-flows` | DSP connector, simulation, industrial and SFTP ingestion, AI Insight UI | ORCE flow specs |
+| `test-ai-insight-orce` | AI Insight Service | ORCE flow tests |
+| `build` | Simulation, SFTP ingestion | Docker image build (main branch only, not pushed) |
+
+Other workflows check the credential schemas, the policy bundle and the W-Stack baseline when their
+files change.
 
 ### Publish Pipeline (`publish.yml`)
 
-Triggered on GitHub release publication or manual `workflow_dispatch`.
+Builds every image and packages every chart of the repository.
 
-- Builds and pushes Docker images to Harbor registry via the
-  [eclipse-xfsc/dev-ops](https://github.com/eclipse-xfsc/dev-ops) reusable workflows
-- Publishes Helm charts to the Helm repository
+| Trigger | Version | Pushed |
+|---|---|---|
+| Pull request that touches a Dockerfile, a chart or the release scripts | `0.0.0-sha.<commit>` | No: build and package only |
+| Manual run (`workflow_dispatch`) | `0.0.0-sha.<commit>` | Yes, a development version |
+| Published GitHub release | The tag without its `v`. It must be SemVer (`v1.2.3`, `v1.2.3-rc.1`) | Yes |
+
+| Image | Built from |
+|---|---|
+| `simulation-service` | `services/simulation` |
+| `simulation-orce` | `services/simulation/orce` |
+| `sftp-ingestion-service` | `services/sftp-ingestion-service` |
+| `ai-insight-orce` | `services/ai-insight-service/orce` |
+| `ai-insight-ui` | `services/ai-insight-ui` |
+
+Images are `linux/amd64`. The run's summary lists each image with its digest: deploy by digest.
+Charts (`services/*/helm/*`) are pushed to `<registry>/<namespace>/charts` as OCI artefacts, with the
+run's version as chart version and appVersion.
 
 ### Dependency & License Checks
 
@@ -80,17 +97,24 @@ The XFSC ORCE (Orchestration Engine) handles service orchestration, including:
 
 ## Release Artifacts
 
-Each release produces:
-- **OCI images** pushed to Harbor registry
-- **Helm charts** published to Helm repository
-- **BDD test reports** attached to the release
-- **SBOM** for supply chain transparency
+Each release produces OCI images and Helm charts in the configured registry.
 
 ## Registry Configuration
 
-Harbor registry settings are in `.github/habor.config`:
-- Project: `iot`
-- User: `iot`
+By default everything goes to GHCR, under `ghcr.io/eclipse-xfsc/facis-fap-iot-ai`, with the job's own
+token: no secret to configure. A new GHCR package is private until an administrator of the
+organisation makes it public; until then, a cluster needs an image pull Secret.
+
+To publish elsewhere (for example a Harbor project), a repository administrator sets:
+
+| Kind | Name | Value |
+|---|---|---|
+| Variable | `PUBLISH_REGISTRY` | Registry host |
+| Variable | `PUBLISH_NAMESPACE` | Project or path in it |
+| Secret | `PUBLISH_USERNAME`, `PUBLISH_PASSWORD` | An account that can push there |
+
+The charts' default image repositories name GHCR: with another registry, set `image.repository` when
+installing.
 
 ## Security
 
