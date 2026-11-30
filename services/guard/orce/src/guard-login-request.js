@@ -13,8 +13,10 @@ if (!cfg || !cfg.ok) {
 }
 const lr = msg.payload;
 if (msg.statusCode !== 200 || !lr || typeof lr !== 'object') {
-    // 404/410: unknown or expired challenge; anything else: admin API down
-    const expired = msg.statusCode === 404 || msg.statusCode === 410;
+    // unknown (404), used (410) or expired challenge (401 request_unauthorized in
+    // Hydra 26); anything else: the admin API is down or refuses this provider
+    const expired = msg.statusCode === 404 || msg.statusCode === 410 ||
+        (msg.statusCode === 401 && lr && lr.error === 'request_unauthorized');
     return fail(expired ? 410 : 502, expired ? 'Login request expired' : 'Login unavailable',
         expired ? 'Start the login again from the application.' : 'The authorization server did not answer. Try again later.');
 }
