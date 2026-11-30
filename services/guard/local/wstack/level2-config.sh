@@ -16,6 +16,8 @@
 #                 CA_FILE            PEM file of the CA the W-Stack's certificates chain to
 # Env (optional): TENANT (default: the host's first label), GROUP (default),
 #                 PERMISSION_SET (facis-login), ISSUER_DID (did:web:<host>),
+#                 WEB_WALLETS (JSON: the web wallets on the login page; default: the
+#                 local walt.id of infrastructure/wstack/local/walt-id),
 #                 ORG_DIDS (space separated; default: the issuer DID),
 #                 KUBE_CONTEXT, NAMESPACE (as up.sh)
 set -euo pipefail
@@ -30,6 +32,10 @@ orgs="${ORG_DIDS:-${issuer}}"
 ns="${NAMESPACE:-guard-local}"
 ctx="${KUBE_CONTEXT:-$(kubectl config current-context)}"
 
+web_wallets="${WEB_WALLETS:-}"
+[ -n "${web_wallets}" ] || web_wallets='[{"name": "walt.id", "url": "http://localhost:7106/?link={openid4vp}"}]'
+jq -e 'type == "array"' <<<"${web_wallets}" >/dev/null || { echo "WEB_WALLETS must be a JSON array" >&2; exit 2; }
+
 mkdir -p "${out}/policy-data/facis/login_config"
 cat > "${out}/values.yaml" <<EOF
 # Level 2: the guard against a real W-Stack (written by level2-config.sh)
@@ -41,6 +47,7 @@ loginProvider:
     group: ${GROUP:-default}
     permissionSet: ${PERMISSION_SET:-facis-login}
   statusListOrigins: [https://${host}]
+  webWallets: ${web_wallets}
   caBundle:
     configMap: guard-wstack-ca
     key: ca.crt
