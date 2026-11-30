@@ -1,0 +1,34 @@
+name: Charts
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - "services/*/helm/**"
+      - "services/*/orce/**"
+      - "ops/release/**"
+      - ".github/workflows/charts.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "services/*/helm/**"
+      - "services/*/orce/**"
+      - "ops/release/**"
+      - ".github/workflows/charts.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  charts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.0
+
+      - name: The charts install from a clean checkout
+        run: ops/release/check-charts.sh
