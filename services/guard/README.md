@@ -182,5 +182,6 @@ baseline, applied by `wstack-local-fixes.sh` and `public-routes.sh`):
 - routes for the nonce and credential endpoints the issuer advertises, and for reading status
   lists, which the tenant gateway lacks;
 - the guard asks status lists for one media type (`loginProvider.statusListAccept`): the W-Stack
-  answers several with an empty body, and its token status list (`statuslist+jwt`) carries the
-  bits in the W3C order rather than the order that format defines, so its own list type is read.
+  answers several with an empty body. It reads the signed token status list (`statuslist+jwt`),
+  whose bits the W-Stack fills in the W3C order rather than the order that format defines:
+  `loginProvider.statusListBitOrder: msb`, the default.

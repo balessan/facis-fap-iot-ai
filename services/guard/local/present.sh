@@ -12,7 +12,7 @@ roles="$(printf '%s\n' "${@:-data_analyst}" | jq -R . | jq -sc .)"
 state="$(curl -sf "${BASE}/stub/pending" | jq -r .state)" \
     || { echo "no login is waiting: open the application (or the guard's login page) first" >&2; exit 1; }
 jq -cn --arg s "${state}" --argjson r "${roles}" \
-    --arg o "${ORG:-did:web:org-a.local.test}" --arg i "${ISSUER:-did:web:issuer.local.test}" \
+    --arg o "${ORG:-did:web:org-a.local.test}" --arg i "${ISSUER:-did:web:guard-stub-verifier%3A8080}" \
     --arg h "${HOLDER:-did:key:z6MkLocalTestHolder}" \
     '{state: $s, roles: $r, org_did: $o, issuer: $i, holder: $h, purposes: ["analytics", "ai_insight"]}' \
   | curl -sf -o /dev/null -X POST -H 'content-type: application/json' --data @- "${BASE}/stub/present"

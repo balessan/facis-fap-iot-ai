@@ -77,6 +77,7 @@ const sdJwt = (compact) => {
     const kb = parts.pop();
     if (!kb) return { error: 'SD-JWT presentation has no key binding' };
     const [ijwt, ...discs] = parts;
+    if (compact.length > 65536 || discs.length > 64) return { error: 'SD-JWT presentation too large' };
     const ip = jwtPayload(ijwt);
     const kp = jwtPayload(kb);
     if (!ip || !kp) return { error: 'SD-JWT presentation not readable' };
@@ -89,30 +90,35 @@ const sdJwt = (compact) => {
         if (!Array.isArray(arr) || (arr.length !== 3 && arr.length !== 2)) return { error: 'SD-JWT disclosure not readable' };
         byDigest[sha256(d)] = arr;
     }
+    // each digest is used at most once, as the format requires, and the depth is
+    // bounded: otherwise a few nested disclosures cost exponential time
     const used = new Set();
-    const resolve = (v) => {
+    const use = (dg) => { if (used.has(dg)) throw new Error('digest used twice'); used.add(dg); };
+    const resolve = (v, depth = 0) => {
+        if (depth > 32) throw new Error('nested too deep');
         if (Array.isArray(v)) {
             const out = [];
             for (const x of v) {
                 if (x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).length === 1 && typeof x['...'] === 'string') {
                     const dd = byDigest[x['...']];
-                    if (dd && dd.length === 2) { used.add(x['...']); out.push(resolve(dd[1])); }
-                } else out.push(resolve(x));
+                    if (dd && dd.length === 2) { use(x['...']); out.push(resolve(dd[1], depth + 1)); }
+                } else out.push(resolve(x, depth + 1));
             }
             return out;
         }
         if (v && typeof v === 'object') {
             const out = {};
-            for (const [k, x] of Object.entries(v)) if (k !== '_sd' && k !== '_sd_alg') out[k] = resolve(x);
+            for (const [k, x] of Object.entries(v)) if (k !== '_sd' && k !== '_sd_alg') out[k] = resolve(x, depth + 1);
             for (const dg of Array.isArray(v._sd) ? v._sd : []) {
                 const dd = byDigest[dg];
-                if (dd && dd.length === 3 && !['_sd', '...'].includes(dd[1])) { used.add(dg); out[dd[1]] = resolve(dd[2]); }
+                if (dd && dd.length === 3 && !['_sd', '...'].includes(dd[1])) { use(dg); out[dd[1]] = resolve(dd[2], depth + 1); }
             }
             return out;
         }
         return v;
     };
-    const claims = resolve(ip);
+    let claims;
+    try { claims = resolve(ip); } catch (e) { return { error: 'SD-JWT disclosures not acceptable' }; }
     if (used.size !== Object.keys(byDigest).length) return { error: 'SD-JWT disclosure not committed by the issuer' };
     const jwk = ip.cnf && ip.cnf.jwk;
     if (!jwk || typeof jwk !== 'object') return { error: 'SD-JWT credential binds no holder key' };
@@ -225,6 +231,7 @@ msg._guard.credential = {
     email: typeof role.vc.subject.email === 'string' ? role.vc.subject.email : undefined
 };
 msg._guard.statusIndex = index;
+msg._guard.statusUri = String(ref);
 msg.method = 'GET';
 msg.url = statusUrl.href;
 msg.headers = { accept: cfg.statusListAccept };

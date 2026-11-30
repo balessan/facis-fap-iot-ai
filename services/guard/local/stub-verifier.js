@@ -1,5 +1,5 @@
 // Stub of the W-Stack credential verifier, for local tests of the guard only.
-// Never deploy it anywhere else: it signs nothing and verifies nothing.
+// Never deploy it anywhere else: it verifies nothing, and signs only its status list.
 //
 // It serves the routes the login provider calls (the same in the verifier
 // releases 1.2.x and 1.3.x):
@@ -12,7 +12,9 @@
 //        stores a presentation (JWT VP with one role credential) as verified
 //   GET  /stub/pending  the latest request not presented yet ({state}), for a
 //        login opened in a browser (present.sh)
-//   GET  /status/list-1 the status list of the stub credentials ({"list": ...})
+//   GET  /status/list-1 the status list of the stub credentials, signed
+//                       (statuslist+jwt, bits as the W-Stack's status service)
+//   GET  /.well-known/did.json  the DID document of the key that signs it
 //   GET  /healthz
 // Node.js 18+, no dependencies.
 'use strict';
@@ -26,6 +28,8 @@ const VERIFIER_CLIENT_ID = process.env.STUB_CLIENT_ID || 'did:web:verifier.local
 const requests = new Map();          // state -> {requestId, nonce, clientId, record}
 const revoked = new Set();           // status list indices set to 1
 let nextIndex = 1;
+const DID = 'did:web:' + encodeURIComponent(new URL(SELF).host);
+const keys = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
 
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = (payload) => b64u({ alg: 'ES256', typ: 'JWT' }) + '.' + b64u(payload) + '.' + crypto.randomBytes(16).toString('base64url');
@@ -102,7 +106,15 @@ http.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/status/list-1') {
         const bytes = Buffer.alloc(16384);
         for (const i of revoked) bytes[i >> 3] |= 1 << (7 - (i & 7));
-        return send(res, 200, { list: zlib.deflateSync(bytes).toString('base64url') });
+        const input = b64u({ alg: 'ES256', typ: 'statuslist+jwt', kid: DID + '#key-1' }) + '.' +
+            b64u({ sub: SELF + '/status/list-1', iat: Math.floor(Date.now() / 1000),
+                status_list: { bits: 1, lst: zlib.deflateSync(bytes).toString('base64url') } });
+        const sig = crypto.sign('sha256', Buffer.from(input), { key: keys.privateKey, dsaEncoding: 'ieee-p1363' });
+        return send(res, 200, input + '.' + sig.toString('base64url'), 'application/statuslist+jwt');
+    }
+    if (req.method === 'GET' && p === '/.well-known/did.json') {
+        return send(res, 200, { id: DID, verificationMethod: [{ id: DID + '#key-1', type: 'JsonWebKey2020', controller: DID,
+            publicKeyJwk: keys.publicKey.export({ format: 'jwk' }) }] });
     }
     send(res, 404, { error: 'not found' });
 }).listen(PORT, () => console.log('stub verifier on :' + PORT + ' (' + SELF + ')'));

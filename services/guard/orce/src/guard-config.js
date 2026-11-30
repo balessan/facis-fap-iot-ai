@@ -6,6 +6,7 @@
 // the supported verifier releases, only the body that creates a presentation
 // request differs. Adding a release means adding one entry to PROFILES.
 const errors = [];
+const dev = String(env.get('GUARD_DEV') || '') === 'true';   // local tests only: http allowed where https is required
 const raw = (k) => String(env.get(k) || '').trim();
 const required = (k) => {
     const v = raw(k);
@@ -37,10 +38,10 @@ const baseUrl = (k, v) => {
 const origin = (k, v) => {
     try {
         const u = new url.URL(v);
-        if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('scheme');
+        if (u.protocol !== 'https:' && !(dev && u.protocol === 'http:')) throw new Error('scheme');
         return u.origin;
     } catch (e) {
-        errors.push(k + ': every entry must be an http(s) origin');
+        errors.push(k + ': every entry must be an https origin');
         return null;
     }
 };
@@ -81,7 +82,7 @@ if (raw('GUARD_WEB_WALLETS')) {
     } else {
         for (const w of parsed) {
             const ok = w && typeof w.name === 'string' && w.name.trim() && typeof w.url === 'string' &&
-                /^https:\/\//.test(w.url) && (w.url.includes('{request_uri}') || w.url.includes('{openid4vp}'));
+                (dev ? /^https?:\/\//i : /^https:\/\//i).test(w.url) && (w.url.includes('{request_uri}') || w.url.includes('{openid4vp}'));
             if (ok) webWallets.push({ name: w.name.trim().slice(0, 60), url: w.url });
             else errors.push('GUARD_WEB_WALLETS: each entry needs a name and an https url with {request_uri} or {openid4vp}');
         }
@@ -90,6 +91,10 @@ if (raw('GUARD_WEB_WALLETS')) {
 
 const statusListOrigins = list('GUARD_STATUS_LIST_ORIGINS').map((o) => origin('GUARD_STATUS_LIST_ORIGINS', o)).filter(Boolean);
 if (statusListOrigins.length === 0) errors.push('GUARD_STATUS_LIST_ORIGINS is required (the status list origins of the trusted issuers)');
+// where the issuers' DID documents are fetched from (their keys sign the lists)
+const issuerDidOrigins = list('GUARD_ISSUER_DID_ORIGINS').map((o) => origin('GUARD_ISSUER_DID_ORIGINS', o)).filter(Boolean);
+const statusListBitOrder = optional('GUARD_STATUS_LIST_BIT_ORDER', 'msb');
+if (!['msb', 'lsb'].includes(statusListBitOrder)) errors.push('GUARD_STATUS_LIST_BIT_ORDER must be msb or lsb');
 
 const firstPartyClients = list('GUARD_FIRST_PARTY_CLIENTS');
 if (firstPartyClients.length === 0) errors.push('GUARD_FIRST_PARTY_CLIENTS is required');
@@ -114,6 +119,8 @@ const cfg = {
     },
     firstPartyClients,
     statusListOrigins,
+    issuerDidOrigins: issuerDidOrigins.length ? issuerDidOrigins : statusListOrigins,
+    statusListBitOrder,
     webWallets,
     attemptTtl,
     lockout: {
@@ -123,9 +130,9 @@ const cfg = {
     },
     proxyHops: integer('GUARD_TRUSTED_PROXY_HOPS', 1, 0, 5),
     // One media type only: some status list services answer a list of types with
-    // an empty body. The W-Stack's own type is the default; another issuer may
-    // answer its standard format, which is read too.
-    statusListAccept: optional('GUARD_STATUS_LIST_ACCEPT', 'application/vnd.xfsc.status-list')
+    // an empty body. The signed token status list is the default; only a signed
+    // list is accepted.
+    statusListAccept: optional('GUARD_STATUS_LIST_ACCEPT', 'application/statuslist+jwt')
 };
 cfg.ok = errors.length === 0;
 

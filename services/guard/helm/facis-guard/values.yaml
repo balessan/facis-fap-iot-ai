@@ -107,8 +107,6 @@ loginProvider:
     # 2.0.12, the release the FAP's shared ORCE runs
     tag: "2.0.12@sha256:92ca4020ab03c72139e3410a0f234a7a8d1eab309737f1223096291feab77833"
     pullPolicy: IfNotPresent
-  # -- npm packages the flow's function nodes declare (installed at start).
-  packages: ["qrcode@1.5.4"]
   # Credential verifier of the W-Stack (OID4VP, DCQL).
   verifier:
     # -- In-cluster base URL of the credential verification service.
@@ -121,16 +119,25 @@ loginProvider:
     permissionSet: ""
     policyId: ""
     clientId: ""
-  # -- Origins the status lists of the trusted issuers are served from (the
-  #    login provider fetches nothing else from a presented credential).
+  # -- Origins (https) the status lists of the trusted issuers are served from.
+  #    With issuerDidOrigins, the login provider fetches nothing else from a
+  #    presented credential.
   statusListOrigins: []
+  # -- Origins (https) of the trusted issuers' did:web documents, whose keys sign
+  #    the status lists. Empty: the status list origins.
+  issuerDidOrigins: []
   # -- Web wallets the login page can redirect to: [{name, url}], url with
-  #    {openid4vp} or {request_uri} (and optionally {client_id}).
+  #    {openid4vp} or {request_uri} (and optionally {client_id}). https, or http
+  #    with dev: true. They open in a new tab.
   webWallets: []
-  # -- Media type asked of the status list services (one only). The W-Stack's
-  #    own list is the default: its token status list (statuslist+jwt) carries
-  #    the bits in the W3C order, not the order that format defines.
-  statusListAccept: application/vnd.xfsc.status-list
+  # -- Media type asked of the status list services (one only). Only a list
+  #    signed by the credential's issuer is accepted.
+  statusListAccept: application/statuslist+jwt
+  # -- Bit order of token status lists: msb for the W-Stack's status service,
+  #    which fills them from the most significant bit; lsb for an issuer that
+  #    follows the format (IETF Token Status List). The wrong order reads
+  #    another credential's status: check it with a revoked credential.
+  statusListBitOrder: msb
   attemptTtlSeconds: 300
   lockout:
     maxFailures: 5
