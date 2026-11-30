@@ -99,8 +99,10 @@ fn("guard-status-start", "status: attempt", 2, [["guard-req-record"], ["guard-re
 http_req("guard-req-record", "verifier: stored presentation", "obj", "guard-status-record", 650, 420)
 fn("guard-status-record", "status: check presentation", 3,
    [["guard-req-status"], ["guard-refuse"], ["guard-resp-json"]], 380, 480, libs=("crypto", "url"))
-http_req("guard-req-status", "issuer: status list", "txt", "guard-status-list", 650, 480)
-fn("guard-status-list", "status: not revoked", 2, [["guard-req-policy"], ["guard-refuse"]], 380, 540, libs=("zlib",))
+http_req("guard-req-status", "issuer: status list", "txt", "guard-issuer-did", 650, 480)
+fn("guard-issuer-did", "status: list signer", 2, [["guard-req-did"], ["guard-refuse"]], 900, 480, libs=("url",))
+http_req("guard-req-did", "issuer: DID document", "txt", "guard-status-list", 1110, 440)
+fn("guard-status-list", "status: not revoked", 2, [["guard-req-policy"], ["guard-refuse"]], 380, 540, libs=("crypto", "zlib"))
 http_req("guard-req-policy", "policy engine: facis.login", "obj", "guard-policy-decision", 650, 540)
 fn("guard-policy-decision", "status: policy, accept login", 2, [["guard-req-accept"], ["guard-refuse"]], 380, 600)
 http_req("guard-req-accept", "authorization server: accept login", "obj", "guard-login-accepted", 650, 600)

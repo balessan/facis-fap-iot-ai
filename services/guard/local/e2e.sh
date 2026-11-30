@@ -43,9 +43,9 @@ if [ -n "${STUB}" ]; then
     if [ -n "${E2E_ISSUER:-}${E2E_ORG:-}${E2E_HOLDER:-}" ]; then
         echo "note: E2E_ISSUER, E2E_ORG and E2E_HOLDER are ignored without PRESENT_CMD (the stub uses its own)"
     fi
-    ISSUER_DID=did:web:issuer.local.test ORG=did:web:org-a.local.test HOLDER=did:key:z6MkLocalTestHolder
+    ISSUER_DID=did:web:guard-stub-verifier%3A8080 ORG=did:web:org-a.local.test HOLDER=did:key:z6MkLocalTestHolder
 else
-    ISSUER_DID="${E2E_ISSUER:-did:web:issuer.local.test}"
+    ISSUER_DID="${E2E_ISSUER:-did:web:guard-stub-verifier%3A8080}"
     ORG="${E2E_ORG:-did:web:org-a.local.test}"
     HOLDER="${E2E_HOLDER:-}"
 fi

@@ -18,6 +18,8 @@ data:
   {{ base $path }}: |
 {{ $.Files.Get $path | indent 4 }}
 {{- end }}
+  qrcode.js: |
+{{ .Files.Get "files/vendor/qrcode.js" | indent 4 }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -39,6 +41,9 @@ data:
   GUARD_STATUS_LIST_ORIGINS: {{ join "," $lp.statusListOrigins | quote }}
   GUARD_WEB_WALLETS: {{ toJson $lp.webWallets | quote }}
   GUARD_ATTEMPT_TTL_SECONDS: {{ $lp.attemptTtlSeconds | quote }}
+  GUARD_ISSUER_DID_ORIGINS: {{ join "," $lp.issuerDidOrigins | quote }}
+  GUARD_STATUS_LIST_BIT_ORDER: {{ $lp.statusListBitOrder | quote }}
+  GUARD_DEV: {{ .Values.dev | quote }}
   GUARD_STATUS_LIST_ACCEPT: {{ $lp.statusListAccept | quote }}
   GUARD_LOCKOUT_MAX_FAILURES: {{ $lp.lockout.maxFailures | quote }}
   GUARD_LOCKOUT_WINDOW_SECONDS: {{ $lp.lockout.windowSeconds | quote }}
@@ -69,6 +74,7 @@ spec:
         {{- include "facis-guard.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: login-provider
       annotations:
+        checksum/vendor: {{ .Files.Get "files/vendor/qrcode.js" | sha256sum | trunc 16 }}
         checksum/flows: {{ .Files.Glob "files/orce-flows/*.json" | toString | sha256sum | trunc 16 }}
         checksum/env: {{ toJson $lp | sha256sum | trunc 16 }}
     spec:
@@ -77,16 +83,15 @@ spec:
         fsGroup: 1000
         seccompProfile: { type: RuntimeDefault }
       initContainers:
-        # The runtime home starts from the image's /data, then gets the npm
-        # packages of the flow, a settings change and the flow file.
+        # The runtime home starts from the image's /data, then gets the flow's
+        # QR code library (bundled in the chart, nothing is downloaded), a
+        # settings change and the flow file.
         - name: prepare
           image: "{{ $lp.image.repository }}:{{ $lp.image.tag }}"
           imagePullPolicy: {{ $lp.image.pullPolicy }}
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false
-          env:
-            - { name: PACKAGES, value: {{ join " " $lp.packages | quote }} }
           command: ["sh", "-c"]
           args:
             - |
@@ -100,10 +105,15 @@ spec:
                 done
               fi
               [ -f settings.js ] || [ -f settings.base.js ] || { echo "no ORCE settings.js in the image"; exit 1; }
-              for p in $PACKAGES; do
-                name="${p%@*}"; [ -n "$name" ] || name="$p"
-                [ -d "node_modules/$name" ] || npm install --save-exact --no-audit --no-fund --prefix /work "$p"
-              done
+              rm -rf node_modules/qrcode && mkdir -p node_modules/qrcode
+              cp /flows/qrcode.js node_modules/qrcode/index.js
+              # ORCE loads only the modules its package.json lists
+              node -e '
+                const fs = require("fs"); const p = JSON.parse(fs.readFileSync("/work/package.json", "utf8"));
+                p.dependencies = Object.assign({}, p.dependencies, { qrcode: "1.5.4" });
+                fs.writeFileSync("/work/package.json", JSON.stringify(p, null, 4));
+                fs.writeFileSync("/work/node_modules/qrcode/package.json", JSON.stringify({ name: "qrcode", version: "1.5.4", main: "index.js" }));
+              '
               # Function nodes declare their modules (functionExternalModules);
               # no editor and no admin API: the flow comes from the release only.
               # ORCE's own settings stay as they are, loaded by a wrapper.

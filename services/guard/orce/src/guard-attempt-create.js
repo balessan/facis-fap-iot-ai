@@ -1,7 +1,8 @@
 // Request object fetched: records the login attempt (single use, expires
 // after GUARD_ATTEMPT_TTL_SECONDS) and serves the login page. The page shows
 // the request as a QR code (mobile wallet), as a link (wallet on the same
-// device) and as one button per configured web wallet (redirect), then polls
+// device) and as one button per configured web wallet (in a new tab: this page
+// must stay open, it finishes the login), then polls
 // /guard/login/status until the attempt ends.
 // libs: crypto, qrcode. Outputs: 1 = login page, 2 = error page.
 const cfg = global.get('guardConfig');
@@ -75,7 +76,7 @@ const scriptNonce = crypto.randomBytes(16).toString('base64');
     const brand = global.get('guardBrand') || { logo: '', css: '' };
     const walletButtons = wallets.length
         ? '<h2>Use a web wallet</h2><div class="actions">' +
-          wallets.map((w) => '<a class="button" href="' + esc(w.href) + '">Open ' + esc(w.name) + '</a>').join('') + '</div>'
+          wallets.map((w) => '<a class="button" target="_blank" rel="noopener noreferrer" href="' + esc(w.href) + '">Open ' + esc(w.name) + '</a>').join('') + '</div><p>It opens in a new tab. Come back here once you have presented your credential.</p>'
         : '';
     msg.statusCode = 200;
     msg.headers = {

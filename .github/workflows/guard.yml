@@ -33,6 +33,9 @@ jobs:
       - name: The flow matches its sources
         run: python3 services/guard/orce/build-flow.py --check
 
+      - name: The bundled QR code library is what package-lock.json builds
+        run: services/guard/orce/vendor/build.sh --check
+
       - name: Flow tests
         working-directory: services/guard/orce/tests
         run: npm test

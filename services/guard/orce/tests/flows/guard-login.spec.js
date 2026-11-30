@@ -25,14 +25,19 @@ const ENV = {
     GUARD_VERIFIER_PERMISSION_SET: 'facis-login',
     GUARD_FIRST_PARTY_CLIENTS: 'facis-ai-insight-ui,facis-dashboard',
     GUARD_STATUS_LIST_ORIGINS: 'https://status.example.org',
+    GUARD_ISSUER_DID_ORIGINS: 'https://issuer.example.org',
     GUARD_WEB_WALLETS: JSON.stringify([{ name: 'Cloud wallet', url: 'https://wallet.example.org/present?request={openid4vp}' }])
 };
+// the status lists of the test issuer are signed by its key
+const crypto = require('node:crypto');
+const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const ISSUER_KEYS = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const OTHER_KEYS = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const HOLDER = 'did:key:z6MkHolder';
 const ORG = 'did:web:org-a.example.org';
 const ISSUER = 'did:web:issuer.example.org';
 const VERIFIER_CLIENT = 'x509_san_dns:verifier.example.org';
 
-const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = (payload) => b64u({ alg: 'ES256', typ: 'JWT' }) + '.' + b64u(payload) + '.c2ln';
 
 function ctx(env) {
@@ -100,10 +105,30 @@ async function poll(c, id, rec, code) {
     r = await run(c, 'guard-status-record', m);
     return { next: r.result[0], refused: r.result[1], answer: r.result[2] };
 }
-function statusList(bitIndex) {
+const LIST_URI = 'https://status.example.org/v1/tenants/fap/status/list-1';
+function signed(payload, head, key) {
+    const input = b64u(Object.assign({ alg: 'ES256', typ: 'statuslist+jwt', kid: ISSUER + '#key-1' }, head)) + '.' + b64u(payload);
+    return input + '.' + crypto.sign('sha256', Buffer.from(input), { key: key || ISSUER_KEYS.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+}
+function bitmap(bitIndex, lsb) {
     const bytes = Buffer.alloc(16);
-    if (bitIndex !== undefined) bytes[Math.floor(bitIndex / 8)] |= 1 << (7 - (bitIndex % 8));
-    return JSON.stringify({ list: zlib.deflateSync(bytes).toString('base64url') });
+    if (bitIndex !== undefined) bytes[Math.floor(bitIndex / 8)] |= 1 << (lsb ? bitIndex % 8 : 7 - (bitIndex % 8));
+    return bytes;
+}
+function statusList(bitIndex, over) {
+    return signed(Object.assign({ sub: LIST_URI, status_list: { bits: 1, lst: zlib.deflateSync(bitmap(bitIndex)).toString('base64url') } }, over));
+}
+const didDoc = () => JSON.stringify({ id: ISSUER, verificationMethod: [{ id: '#key-1', publicKeyJwk: ISSUER_KEYS.publicKey.export({ format: 'jwk' }) }] });
+// status list answer, then the issuer's DID document, up to the decision
+async function checkList(c, m, list, doc) {
+    m.statusCode = m.statusCode || 200;
+    m.payload = list;
+    const r = await run(c, 'guard-issuer-did', m);
+    if (!r.result[0]) return r;
+    const d = r.result[0];
+    d.statusCode = 200;
+    d.payload = doc === undefined ? didDoc() : doc;
+    return run(c, 'guard-status-list', d);
 }
 
 // --- configuration ---------------------------------------------------------------
@@ -277,52 +302,134 @@ async function toStatusList(c) {
 test('status list: bit set (revoked) is refused, bit clear asks the login policy', async () => {
     let c = await configured();
     let { m } = await toStatusList(c);
-    m.statusCode = 200;
-    m.payload = statusList(5);
-    let r = await run(c, 'guard-status-list', m);
+    let r = await checkList(c, m, statusList(5));
     assert.ok(r.result[1]._guard.refusal.reason.includes('revoked'));
 
     c = await configured();
     ({ m } = await toStatusList(c));
-    m.statusCode = 200;
-    m.payload = statusList(4);   // another index revoked, ours clear
-    r = await run(c, 'guard-status-list', m);
+    r = await checkList(c, m, statusList(4));   // another index revoked, ours clear
     assert.ok(r.result[0]);
     assert.equal(r.result[0].url, ENV.GUARD_POLICY_URL);
     deq(JSON.parse(r.result[0].payload).input, { org_did: ORG, roles: ['data_analyst'], issuer: ISSUER, client_id: 'facis-ai-insight-ui' });
 });
 
-test('status list: W3C encodedList (gzip, multibase u) and IETF token status list (LSB first)', async () => {
+test('status list: the signer is looked up at the issuer, on an allowed origin only', async () => {
     let c = await configured();
     let { m } = await toStatusList(c);
-    const bytes = Buffer.alloc(16); bytes[0] = 1 << (7 - 5);
-    m.statusCode = 200;
-    m.payload = jwt({ vc: { credentialSubject: { encodedList: 'u' + zlib.gzipSync(bytes).toString('base64url') } } });
-    let r = await run(c, 'guard-status-list', m);
-    assert.ok(r.result[1], 'W3C list: index 5 revoked');
-
-    c = await configured();
+    m.statusCode = 200; m.payload = statusList();
+    let r = await run(c, 'guard-issuer-did', m);
+    assert.equal(r.result[0].url, 'https://issuer.example.org/.well-known/did.json');
+    c = await configured({ GUARD_ISSUER_DID_ORIGINS: '' });   // defaults to the status list origins
     ({ m } = await toStatusList(c));
-    const t = Buffer.alloc(16); t[0] = 1 << 5;   // IETF: index 5 is bit 5 from the right
-    m.statusCode = 200;
-    m.payload = jwt({ status_list: { bits: 1, lst: zlib.deflateSync(t).toString('base64url') } });
-    r = await run(c, 'guard-status-list', m);
-    assert.ok(r.result[1], 'IETF list: index 5 revoked');
+    m.statusCode = 200; m.payload = statusList();
+    r = await run(c, 'guard-issuer-did', m);
+    assert.ok(r.result[1]._guard.refusal.reason.includes('origin not allowed'));
+    for (const did of ['did:web:', 'did:web:issuer.example.org%2F..', 'did:web:issuer.example.org:..:x', 'did:web:user%40issuer.example.org', 'did:key:z6Mk', 'did:web:%']) {
+        c = await configured();
+        ({ m } = await toStatusList(c));
+        m._guard.credential.issuer = did; m.statusCode = 200; m.payload = statusList();
+        r = await run(c, 'guard-issuer-did', m);
+        assert.ok(r.result[1], did);
+    }
+});
+
+test('status list: only a list signed by the credential issuer counts', async () => {
+    const ok = { sub: LIST_URI, status_list: { bits: 1, lst: zlib.deflateSync(bitmap()).toString('base64url') } };
+    const tampered = statusList(5).split('.');
+    tampered[1] = b64u(ok);
+    const cases = [
+        ['unsigned JSON list', JSON.stringify({ list: zlib.deflateSync(bitmap()).toString('base64url') }), undefined, 'not signed'],
+        ['signed by another key', signed(ok, {}, OTHER_KEYS.privateKey), undefined, 'signature invalid'],
+        ['key of another DID', signed(ok, { kid: 'did:web:other.example.org#key-1' }), undefined, 'not signed by the credential issuer'],
+        ['alg none', signed(ok, { alg: 'none' }), undefined, 'not signed by the credential issuer'],
+        ['bits cleared after signing', tampered.join('.'), undefined, 'signature invalid'],
+        ['another list of the issuer', statusList(undefined, { sub: LIST_URI + '2' }), undefined, 'not the one'],
+        ['expired', statusList(undefined, { exp: 1000 }), undefined, 'expired'],
+        ['wrong type', signed(ok, { typ: 'JWT' }), undefined, 'not readable'],
+        ['DID document of someone else', statusList(), JSON.stringify({ id: 'did:web:x', verificationMethod: [] }), 'DID document unavailable'],
+        ['DID document unreadable', statusList(), 'nope', 'DID document unavailable']
+    ];
+    for (const [name, list, doc, reason] of cases) {
+        const c = await configured();
+        const { m } = await toStatusList(c);
+        const r = await checkList(c, m, list, doc);
+        assert.ok(r.result[1], name);
+        assert.ok(r.result[1]._guard.refusal.reason.includes(reason), name + ': ' + r.result[1]._guard.refusal.reason);
+        assert.equal(r.result[1]._guard.refusal.countsAsFailure, false, name);
+    }
+});
+
+test('status list: W3C credential, and the bit order of token status lists', async () => {
+    let c = await configured();
+    let { m } = await toStatusList(c);
+    let r = await checkList(c, m, signed({ vc: { id: LIST_URI, credentialSubject: { encodedList: 'u' + zlib.gzipSync(bitmap(5)).toString('base64url') } } }, { typ: 'JWT' }));
+    assert.ok(r.result[1]._guard.refusal.reason.includes('revoked'), 'W3C list: index 5 revoked');
+
+    const lsb = statusList(undefined, { status_list: { bits: 1, lst: zlib.deflateSync(bitmap(5, true)).toString('base64url') } });
+    c = await configured({ GUARD_STATUS_LIST_BIT_ORDER: 'lsb' });
+    ({ m } = await toStatusList(c));
+    r = await checkList(c, m, lsb);
+    assert.ok(r.result[1]._guard.refusal.reason.includes('revoked'), 'lsb: index 5 revoked');
+
+    c = await configured();   // msb: those bits revoke index 2, not 5
+    ({ m } = await toStatusList(c));
+    r = await checkList(c, m, lsb);
+    assert.ok(r.result[0]);
 });
 
 test('status list: unavailable or unreadable is refused without counting as a failure', async () => {
     const c = await configured();
     const { m } = await toStatusList(c);
     m.statusCode = 503;
-    const r = await run(c, 'guard-status-list', m);
+    const r = await run(c, 'guard-issuer-did', m);
     assert.equal(r.result[1]._guard.refusal.countsAsFailure, false);
+});
+
+test('config: https is required for status lists and web wallets, http only in development mode', async () => {
+    const http = { GUARD_STATUS_LIST_ORIGINS: 'http://status.example.org', GUARD_WEB_WALLETS: JSON.stringify([{ name: 'w', url: 'http://localhost:7101/?r={openid4vp}' }]) };
+    let c = await configured(http);
+    assert.equal(c.globalCtx.get('guardConfig').ok, false);
+    assert.equal(c.globalCtx.get('guardConfig').errors.length, 3);
+    c = await configured(Object.assign({ GUARD_DEV: 'true' }, http));
+    assert.equal(c.globalCtx.get('guardConfig').ok, true);
+    c = await configured({ GUARD_DEV: 'true', GUARD_WEB_WALLETS: JSON.stringify([{ name: 'w', url: 'javascript:alert(1)//{openid4vp}' }]) });
+    assert.equal(c.globalCtx.get('guardConfig').ok, false);
+    assert.equal((await configured({ GUARD_STATUS_LIST_BIT_ORDER: 'x' })).globalCtx.get('guardConfig').ok, false);
+});
+
+test('login page: web wallets open in a new tab, so the page that polls stays', async () => {
+    const s = await startLogin(await configured());
+    assert.match(s.page.payload, /target="_blank" rel="noopener noreferrer" href="https:\/\/wallet\.example\.org/);
+});
+
+test('status: nested or repeated SD-JWT disclosures are refused at once', async () => {
+    const sha = (x) => crypto.createHash('sha256').update(x, 'ascii').digest('base64url');
+    const chain = (n, refs) => {
+        const discs = [];
+        let inner = 'x';
+        for (let i = 0; i < n; i++) {
+            const d = b64u(['salt' + i, inner]);
+            discs.push(d);
+            inner = Array(refs).fill({ '...': sha(d) });
+        }
+        const ijwt = jwt({ iss: ISSUER, a: inner, cnf: { jwk: ISSUER_KEYS.publicKey.export({ format: 'jwk' }) } });
+        const body = ijwt + '~' + discs.map((d) => d + '~').join('');
+        return body + jwt({ nonce: 'nonce-1', aud: VERIFIER_CLIENT, sd_hash: sha(body) });
+    };
+    for (const [name, token, reason] of [['repeated digest', chain(30, 2), 'not acceptable'], ['deep nesting', chain(60, 1), 'not acceptable'], ['too many disclosures', chain(65, 1), 'too large']]) {
+        const c = await configured();
+        const s = await startLogin(c);
+        const t0 = Date.now();
+        const p = await poll(c, s.id, record(token));
+        assert.ok(p.refused && p.refused._guard.refusal.reason.includes(reason), name + ': ' + (p.refused && p.refused._guard.refusal.reason));
+        assert.ok(Date.now() - t0 < 1000, name + ' took too long');
+    }
 });
 
 test('policy: deny refuses; allow accepts the login with the holder as subject and the claims in the context', async () => {
     const c = await configured();
     const { m } = await toStatusList(c);
-    m.statusCode = 200; m.payload = statusList();
-    const pm = (await run(c, 'guard-status-list', m)).result[0];
+    const pm = (await checkList(c, m, statusList())).result[0];
 
     const deny = Object.assign({}, pm, { _guard: Object.assign({}, pm._guard), statusCode: 200, payload: { result: { allow: false, reason: 'issuer not trusted for this organisation' } } });
     let r = await run(c, 'guard-policy-decision', deny);
@@ -350,8 +457,7 @@ test('policy: deny refuses; allow accepts the login with the holder as subject a
 test('policy engine unavailable: refused, not counted as a failure', async () => {
     const c = await configured();
     const { m } = await toStatusList(c);
-    m.statusCode = 200; m.payload = statusList();
-    const pm = (await run(c, 'guard-status-list', m)).result[0];
+    const pm = (await checkList(c, m, statusList())).result[0];
     pm.statusCode = 502; pm.payload = 'bad gateway';
     const r = await run(c, 'guard-policy-decision', pm);
     assert.equal(r.result[1]._guard.refusal.countsAsFailure, false);
@@ -481,8 +587,7 @@ test('lockout: a successful login clears the failure counts of its address and h
     assert.equal(c.flowCtx.get('guardLockouts')['addr:203.0.113.7'].failures.length, 4);
     // a successful login
     const { m } = await toStatusList(c);
-    m.statusCode = 200; m.payload = statusList();
-    const pm = (await run(c, 'guard-status-list', m)).result[0];
+    const pm = (await checkList(c, m, statusList())).result[0];
     pm.statusCode = 200; pm.payload = { result: { allow: true } };
     const acc = (await run(c, 'guard-policy-decision', pm)).result[0];
     acc.statusCode = 200; acc.payload = { redirect_to: 'https://login.example.org/oauth2/auth?login_verifier=v' };
@@ -593,11 +698,11 @@ test('status list: one media type is asked, the configured one', async () => {
     let c = await configured();
     let s = await startLogin(c);
     let p = await poll(c, s.id, record(vpJwt()));
-    assert.equal(p.next.headers.accept, 'application/vnd.xfsc.status-list');
-    c = await configured({ GUARD_STATUS_LIST_ACCEPT: 'application/statuslist+jwt' });
+    assert.equal(p.next.headers.accept, 'application/statuslist+jwt');
+    c = await configured({ GUARD_STATUS_LIST_ACCEPT: 'application/vc+jwt' });
     s = await startLogin(c);
     p = await poll(c, s.id, record(vpJwt()));
-    assert.equal(p.next.headers.accept, 'application/statuslist+jwt');
+    assert.equal(p.next.headers.accept, 'application/vc+jwt');
 });
 
 test('look: the login and error pages carry the FACIS logo and the shared styles', async () => {
