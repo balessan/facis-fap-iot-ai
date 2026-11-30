@@ -5,8 +5,8 @@
 # organisation and roles. The profile's other permission sets are kept.
 #
 # Usage: verifier-profile.sh
-# Env:   VCT, the accepted credential types (vct), space separated; default: the
-#        role types of the local test issuer, https://<WSTACK_HOST>/api/schema/...
+# Env:   VCT, the accepted credential types (vct), space separated; default:
+#        FapIotAiRoleCredential of the local test issuer, on <WSTACK_HOST>
 #        WSTACK_CONTEXT (required: the W-Stack cluster), NS (default ocm-wstack),
 #        TENANT (default connector), GROUP (default), PERMISSION_SET (facis-login)
 set -euo pipefail
@@ -14,9 +14,7 @@ ctx="${WSTACK_CONTEXT:?set WSTACK_CONTEXT (kubectl context of the W-Stack cluste
 vct="${VCT:-}"
 if [ -z "${vct}" ]; then
     : "${WSTACK_HOST:?set WSTACK_HOST (the tenant host), or VCT}"
-    for t in Administrator DataEngineer DataScientist DataAnalyst Operator FapIotAi; do
-        vct="${vct} https://${WSTACK_HOST}/api/schema/${t}RoleCredential"
-    done
+    vct="https://${WSTACK_HOST}/api/schema/FapIotAiRoleCredential"
 fi
 tenant="${TENANT:-connector}"; group="${GROUP:-default}"; set_name="${PERMISSION_SET:-facis-login}"
 port=28083
