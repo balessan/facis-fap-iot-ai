@@ -137,6 +137,11 @@ dsp:
     vpTtlSeconds: 300
     # -- Cache of resolved did:web documents (seconds).
     didCacheTtlSeconds: 300
+    # -- Base URL of a DID resolver with the Universal Resolver API (the W-Stack
+    #    deploys one; GET <url>/1.0/identifiers/<did>). Set: every DID document
+    #    comes from it, and a resolver that fails refuses the presentation.
+    #    Empty: did:web documents are fetched from their own host.
+    didResolverUrl: ""
     # -- Bit order of token status lists: msb for the W-Stack's status service, which
     #    fills them from the most significant bit; lsb for an issuer that follows
     #    the format (IETF Token Status List). The wrong order reads another

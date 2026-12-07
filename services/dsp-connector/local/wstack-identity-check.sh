@@ -19,7 +19,10 @@
 #        REGION/COUNTRY (as the retrieval service files credentials: EU/DE),
 #        ISSUE_CONFIGURATION (default: FacisParticipantCredential of the local
 #        W-Stack's test issuer; another plugin's SD-JWT VC configuration needs
-#        ISSUE_SUBJECT, its NATS subject), NATS_URL. With infrastructure/wstack/local, the defaults fit.
+#        ISSUE_SUBJECT, its NATS subject), NATS_URL, RESOLVER (resolver: the DID
+#        documents come from the W-Stack's Universal Resolver, the default when
+#        its Service is in RESOLVER_NS, infrastructure; direct: from their
+#        did:web host). With infrastructure/wstack/local, the defaults fit.
 # Needs: kubectl, node 20+ (fetch), curl, jq.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -46,6 +49,24 @@ forward signer 18180; forward storage-service 18181; forward credential-retrieva
 for port in 18180 18181 18182; do
     for _ in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:${port}/" && break; sleep 1; done
 done
+
+# the DID documents: through the W-Stack's Universal Resolver when it is there
+resolver_ns="${RESOLVER_NS:-infrastructure}"
+case "${RESOLVER:-}" in
+    direct) export DID_RESOLVER_URL="" ;;
+    ""|resolver)
+        if kubectl --context "${ctx}" -n "${resolver_ns}" get svc universal-resolver-service >/dev/null 2>&1; then
+            kubectl --context "${ctx}" -n "${resolver_ns}" port-forward svc/universal-resolver-service 18184:8080 >/dev/null 2>&1 & pids+=($!)
+            for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:18184/1.0/testIdentifiers && break; sleep 1; done
+            export DID_RESOLVER_URL=http://127.0.0.1:18184
+        elif [ "${RESOLVER:-}" = resolver ]; then
+            echo "no universal-resolver-service in ${resolver_ns}" >&2; exit 2
+        else
+            export DID_RESOLVER_URL=""
+        fi ;;
+    *) echo "RESOLVER must be resolver or direct" >&2; exit 2 ;;
+esac
+echo "DID documents: ${DID_RESOLVER_URL:+the Universal Resolver}${DID_RESOLVER_URL:-their did:web host}"
 
 conf="${ISSUE_CONFIGURATION:-FacisParticipantCredential}"
 if [ -z "${ISSUE_CONFIGURATION:-}" ]; then

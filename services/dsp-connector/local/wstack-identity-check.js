@@ -12,7 +12,8 @@
 //      with a key binding signed by another key.
 // Env: OFFER, OFFER_UNTRUSTED (openid-credential-offer:// links), TENANT_DID,
 //      CRYPTO_URL, STORAGE_URL, RETRIEVAL_URL, TENANT, ACCOUNT, REGION,
-//      COUNTRY, KEY_NAMESPACE, KEY_GROUP, KEY, ISSUE_CONFIGURATION, and
+//      COUNTRY, KEY_NAMESPACE, KEY_GROUP, KEY, ISSUE_CONFIGURATION,
+//      DID_RESOLVER_URL (empty: DID documents from their did:web host), and
 //      NODE_EXTRA_CA_CERTS for the tenant host's certificate.
 const crypto = require('crypto');
 const { run } = require('./flow-run.js');
@@ -46,7 +47,8 @@ const reason = (m) => JSON.stringify((m && m.payload) || null).slice(0, 300);
         OCM_COUNTRY: need('COUNTRY'),
         OCM_KEY_NAMESPACE: need('KEY_NAMESPACE'),
         OCM_KEY_GROUP: process.env.KEY_GROUP || '',
-        OCM_KEY: need('KEY')
+        OCM_KEY: need('KEY'),
+        DSP_IAM_DID_RESOLVER_URL: process.env.DID_RESOLVER_URL || ''
     };
     const offerReq = (link) => ({ req: { headers: { authorization: 'Bearer ' + ADMIN } }, payload: { offer: link } });
 

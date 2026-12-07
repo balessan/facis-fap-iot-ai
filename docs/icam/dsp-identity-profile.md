@@ -105,7 +105,12 @@ W-Stack's status service fills them from the most significant one. `DSP_STATUS_L
 follows the format. The wrong order reads another credential's status, so check it with a revoked
 credential.
 
-DID documents are cached for `DSP_IAM_DID_CACHE_TTL_SECONDS` (300 s by default). On success the
+DID documents come from the DID resolver at `DSP_IAM_DID_RESOLVER_URL` (chart: `dsp.iam.didResolverUrl`)
+when it's set: the W-Stack's Universal Resolver (`GET <url>/1.0/identifiers/<did>`). Empty, they're
+fetched from the did:web host. A resolver that
+fails or answers another DID refuses (`invalid_credential`); there is no fallback to the host. Set it
+with a W-Stack, and let the connector reach the resolver's Service. DID documents are cached for
+`DSP_IAM_DID_CACHE_TTL_SECONDS` (300 s by default). On success the
 counterparty's identity is `{did: sub, roles: participantRoles, issuer, legalName}`.
 
 ## Negotiation

@@ -207,6 +207,54 @@ test('DID resolution: did:web URLs, cached documents are not fetched again, a do
     assert.equal(cached.port, 1);
 });
 
+test('DID resolution through a resolver: Universal Resolver URLs, a document or a resolution result, failures refuse', async () => {
+    const RENV = Object.assign({}, F.ENV, { DSP_IAM_DID_RESOLVER_URL: 'http://resolver.spec.local:8080/' });
+    const g = new Map();
+    const prep = await step('dsp-iam-prep', F.bearer(F.presentation()), RENV, g);
+    const first = await step('dsp-iam-resolve-dids', Object.assign(prep.msg, { statusCode: 200, payload: F.statusListToken() }), RENV, g);
+    assert.equal(first.port, 0);
+    assert.equal(first.msg.url, 'http://resolver.spec.local:8080/1.0/identifiers/' + encodeURIComponent(F.ISSUER_DID));
+    assert.match(first.msg.headers.accept, /application\/did\+json/);
+    // a resolver may answer the resolution result; the document inside it is used
+    const pending = JSON.parse(JSON.stringify(first.msg));
+    const second = await step('dsp-iam-resolve-dids', Object.assign(first.msg, { statusCode: 200, payload: { didDocument: F.issuerDoc(), didResolutionMetadata: {} } }), RENV, g);
+    assert.equal(second.port, 0);
+    assert.equal(second.msg.url, 'http://resolver.spec.local:8080/1.0/identifiers/' + encodeURIComponent(F.PARTICIPANT_DID));
+    // or the bare document, as a string when the media type was not parsed
+    const done = await step('dsp-iam-resolve-dids', Object.assign(second.msg, { statusCode: 200, payload: JSON.stringify(F.participantDoc()) }), RENV, g);
+    assert.equal(done.port, 1);
+    assert.equal(done.msg._iamDids.issuer.id, F.ISSUER_DID);
+    // the resolver fails, answers nothing usable, or another DID: refused, no fallback to did:web
+    for (const [status, payload] of [[404, { didResolutionMetadata: { error: 'notFound' } }], [500, ''], [200, { didDocument: F.participantDoc() }], [200, { didResolutionMetadata: {} }]]) {
+        const r = await step('dsp-iam-resolve-dids', Object.assign(JSON.parse(JSON.stringify(pending)), { statusCode: status, payload }), RENV, new Map());
+        assert.equal(code(r.msg), 'invalid_credential', status + ' ' + JSON.stringify(payload));
+    }
+    // without a resolver, a resolution result is not a DID document
+    const direct = await step('dsp-iam-resolve-dids', Object.assign(JSON.parse(JSON.stringify(pending)), { statusCode: 200, payload: { didDocument: F.issuerDoc() } }), F.ENV, new Map());
+    assert.equal(code(direct.msg), 'invalid_credential');
+});
+
+test('the whole chain passes with the DID documents from a resolver', async () => {
+    const env = Object.assign({}, F.ENV, { DSP_IAM_DID_RESOLVER_URL: 'http://resolver.spec.local:8080' });
+    const g = new Map();
+    let r = await step('dsp-iam-prep', F.bearer(F.presentation()), env, g);
+    r = await step('dsp-iam-trusted-issuer', r.msg, env, g);
+    r = await step('dsp-iam-prep-vp-ocm', r.msg, env, g);
+    const vp = r.msg._iamVp;
+    r = await step('dsp-iam-check-vp-ocm', Object.assign(r.msg, { statusCode: 200, payload: { valid: true, disclosedCredential: { iss: vp.issuer, sub: vp.holderDid } } }), env, g);
+    r = await step('dsp-iam-resolve-dids', Object.assign(r.msg, { statusCode: 200, payload: F.statusListToken() }), env, g);
+    const docs = { [F.ISSUER_DID]: F.issuerDoc(), [F.PARTICIPANT_DID]: F.participantDoc() };
+    while (r.port === 0) {
+        assert.ok(r.msg.url.startsWith('http://resolver.spec.local:8080/1.0/identifiers/'));
+        r = await step('dsp-iam-resolve-dids', Object.assign(r.msg, { statusCode: 200, payload: { didDocument: docs[r.msg._iamDidPending] } }), env, g);
+    }
+    assert.equal(r.port, 1);
+    const end = await step('dsp-iam-check-status-list', r.msg, env, g);
+    assert.equal(end.port, 0);
+    assert.equal(end.msg.iamRejected, false);
+    assert.equal(end.msg.identity.did, F.PARTICIPANT_DID);
+});
+
 // --- what an unsigned token can cost --------------------------------------------
 
 const sha = F.sha256;

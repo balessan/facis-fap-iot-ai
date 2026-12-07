@@ -26,6 +26,7 @@ OCM_KEY_NAMESPACE: {{ .Values.dsp.iam.wallet.keyNamespace | quote }}
 OCM_KEY_GROUP: {{ .Values.dsp.iam.wallet.keyGroup | quote }}
 OCM_KEY: {{ .Values.dsp.iam.wallet.key | quote }}
 DSP_IAM_DID_CACHE_TTL_SECONDS: {{ .Values.dsp.iam.didCacheTtlSeconds | quote }}
+DSP_IAM_DID_RESOLVER_URL: {{ .Values.dsp.iam.didResolverUrl | quote }}
 DSP_IAM_CATALOGUE: {{ .Values.dsp.iam.catalogueMode | quote }}
 DSP_TRINO_URL: {{ .Values.dsp.trino.url | quote }}
 DSP_TRINO_CATALOG: {{ .Values.dsp.trino.catalog | quote }}
