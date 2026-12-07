@@ -126,6 +126,12 @@ loginProvider:
   # -- Origins (https) of the trusted issuers' did:web documents, whose keys sign
   #    the status lists. Empty: the status list origins.
   issuerDidOrigins: []
+  # -- Base URL of a DID resolver with the Universal Resolver API (the
+  #    W-Stack's; GET <url>/1.0/identifiers/<did>). Set: the issuers' DID
+  #    documents come from it (their host must still be in issuerDidOrigins),
+  #    and a resolver that fails refuses the login. Empty: fetched from the
+  #    issuer's own host.
+  didResolverUrl: ""
   # -- Web wallets the login page can redirect to: [{name, url}], url with
   #    {openid4vp} or {request_uri} (and optionally {client_id}). https, or http
   #    with dev: true. They open in a new tab.

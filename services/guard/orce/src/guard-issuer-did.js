@@ -3,6 +3,9 @@
 // from the presented credential, so its DID document is fetched from an allowed
 // origin only (GUARD_ISSUER_DID_ORIGINS, by default the status list origins).
 // The scheme is the allowed origin's: https, or http in development mode.
+// With a DID resolver (GUARD_DID_RESOLVER_URL), the document comes from the
+// resolver instead (GET <url>/1.0/identifiers/<did>); the DID's host must
+// still be one of the allowed origins'.
 // libs: url. Outputs: 1 = DID document fetch, 2 = refusal.
 const cfg = global.get('guardConfig');
 const g = msg._guard || {};
@@ -24,7 +27,12 @@ const host = segs.shift().toLowerCase();
 const base = cfg.issuerDidOrigins.find((o) => new url.URL(o).host === host);
 if (!base) return refuse('credential issuer origin not allowed');
 msg.method = 'GET';
-msg.url = base + '/' + (segs.length ? segs.map(encodeURIComponent).join('/') + '/did.json' : '.well-known/did.json');
-msg.headers = { accept: 'application/did+json, application/json' };
+if (cfg.didResolver) {
+    msg.url = cfg.didResolver + '/1.0/identifiers/' + encodeURIComponent(did);
+    msg.headers = { accept: 'application/did+json, application/did+ld+json, application/ld+json;profile="https://w3id.org/did-resolution", application/json' };
+} else {
+    msg.url = base + '/' + (segs.length ? segs.map(encodeURIComponent).join('/') + '/did.json' : '.well-known/did.json');
+    msg.headers = { accept: 'application/did+json, application/json' };
+}
 msg.payload = '';
 return [msg, null];

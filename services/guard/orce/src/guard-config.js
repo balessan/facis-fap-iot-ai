@@ -93,6 +93,9 @@ const statusListOrigins = list('GUARD_STATUS_LIST_ORIGINS').map((o) => origin('G
 if (statusListOrigins.length === 0) errors.push('GUARD_STATUS_LIST_ORIGINS is required (the status list origins of the trusted issuers)');
 // where the issuers' DID documents are fetched from (their keys sign the lists)
 const issuerDidOrigins = list('GUARD_ISSUER_DID_ORIGINS').map((o) => origin('GUARD_ISSUER_DID_ORIGINS', o)).filter(Boolean);
+// a DID resolver with the Universal Resolver API (the W-Stack's): when set, the
+// issuers' DID documents come from it, never from their own host
+const didResolver = baseUrl('GUARD_DID_RESOLVER_URL', raw('GUARD_DID_RESOLVER_URL'));
 const statusListBitOrder = optional('GUARD_STATUS_LIST_BIT_ORDER', 'msb');
 if (!['msb', 'lsb'].includes(statusListBitOrder)) errors.push('GUARD_STATUS_LIST_BIT_ORDER must be msb or lsb');
 
@@ -120,6 +123,7 @@ const cfg = {
     firstPartyClients,
     statusListOrigins,
     issuerDidOrigins: issuerDidOrigins.length ? issuerDidOrigins : statusListOrigins,
+    didResolver,
     statusListBitOrder,
     webWallets,
     attemptTtl,

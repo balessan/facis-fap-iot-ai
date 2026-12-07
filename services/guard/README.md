@@ -74,6 +74,10 @@ creates a presentation request differs. `loginProvider.verifier.api` selects it:
    ```
    Required values: `publicUrl` (https), `clients`, `loginProvider.verifier.*`,
    `loginProvider.statusListOrigins`; `helm template` names any that is missing.
+   With a W-Stack, also set `loginProvider.didResolverUrl` to its Universal Resolver (for example
+   `http://universal-resolver-service.<namespace>:8080`): the issuers' DID documents then come from
+   it rather than from their hosts, which must still be in `loginProvider.issuerDidOrigins` (or the
+   status list origins). A resolver that fails refuses the login.
 4. **Applications.** Each application is a public OAuth2 client (`clients`), uses code + PKCE
    against `publicUrl`, and checks tokens against `<publicUrl>/.well-known/jwks.json`. For AI
    Insight: `AI_INSIGHT_AUTH__ISSUER=<publicUrl>/`, `AI_INSIGHT_AUTH__JWKS_URL=<publicUrl>/.well-known/jwks.json`,

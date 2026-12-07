@@ -1,5 +1,6 @@
 // The status list of the presented credential, signed by the credential's
-// issuer: the JWT's kid is a key of the issuer's DID document (just fetched),
+// issuer: the JWT's kid is a key of the issuer's DID document (just fetched,
+// from its host or the DID resolver),
 // the signature is checked with it, and the list is the one the credential
 // points to. An unsigned list is refused. Accepted shapes:
 //   - IETF Token Status List (JWT): status_list {bits, lst = base64url(zlib)}.
@@ -25,6 +26,8 @@ const issuer = g.credential.issuer;
 let didDoc = msg.payload;
 if (Buffer.isBuffer(didDoc)) didDoc = didDoc.toString('utf8');
 if (typeof didDoc === 'string') { try { didDoc = JSON.parse(didDoc); } catch (e) { didDoc = null; } }
+// a resolver may answer the resolution result, holding the document
+if (cfg.didResolver && didDoc && typeof didDoc === 'object' && didDoc.didDocument && typeof didDoc.didDocument === 'object') didDoc = didDoc.didDocument;
 if (msg.statusCode !== 200 || !didDoc || typeof didDoc !== 'object' || didDoc.id !== issuer) return refuse('credential issuer DID document unavailable', false);
 
 const b64json = (s) => { try { return JSON.parse(Buffer.from(String(s), 'base64url').toString('utf8')); } catch (e) { return null; } };

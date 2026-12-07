@@ -333,6 +333,45 @@ test('status list: the signer is looked up at the issuer, on an allowed origin o
     }
 });
 
+test('status list: with a DID resolver, the issuer document comes from it, the origin rule still applies', async () => {
+    const RES = { GUARD_DID_RESOLVER_URL: 'http://universal-resolver-service.infrastructure:8080/' };
+    let c = await configured(RES);
+    assert.equal(c.globalCtx.get('guardConfig').ok, true);
+    let { m } = await toStatusList(c);
+    m.statusCode = 200; m.payload = statusList();
+    let r = await run(c, 'guard-issuer-did', m);
+    assert.equal(r.result[0].url, 'http://universal-resolver-service.infrastructure:8080/1.0/identifiers/' + encodeURIComponent(ISSUER));
+    // a resolution result or a bare document: the decision goes on to the policy
+    for (const doc of [JSON.stringify({ didDocument: JSON.parse(didDoc()), didResolutionMetadata: {} }), didDoc()]) {
+        c = await configured(RES);
+        ({ m } = await toStatusList(c));
+        r = await checkList(c, m, statusList(4), doc);
+        assert.ok(r.result[0], doc.slice(0, 40));
+        assert.equal(r.result[0].url, ENV.GUARD_POLICY_URL);
+    }
+    // the resolver answers another DID, an error, or nothing usable: refused
+    for (const doc of [JSON.stringify({ didDocument: { id: 'did:web:other.example.org' } }), JSON.stringify({ didResolutionMetadata: { error: 'notFound' } }), '']) {
+        c = await configured(RES);
+        ({ m } = await toStatusList(c));
+        r = await checkList(c, m, statusList(4), doc);
+        assert.ok(r.result[1]._guard.refusal.reason.includes('DID document unavailable'), doc);
+    }
+    // an issuer whose host is not allowed is not looked up, resolver or not
+    c = await configured(Object.assign({ GUARD_ISSUER_DID_ORIGINS: '' }, RES));
+    ({ m } = await toStatusList(c));
+    m.statusCode = 200; m.payload = statusList();
+    r = await run(c, 'guard-issuer-did', m);
+    assert.ok(r.result[1]._guard.refusal.reason.includes('origin not allowed'));
+    // without a resolver, a resolution result is not a DID document
+    c = await configured();
+    ({ m } = await toStatusList(c));
+    r = await checkList(c, m, statusList(4), JSON.stringify({ didDocument: JSON.parse(didDoc()) }));
+    assert.ok(r.result[1]._guard.refusal.reason.includes('DID document unavailable'));
+    // a resolver URL that is not http(s) is a configuration error
+    c = await configured({ GUARD_DID_RESOLVER_URL: 'ftp://resolver' });
+    assert.equal(c.globalCtx.get('guardConfig').ok, false);
+});
+
 test('status list: only a list signed by the credential issuer counts', async () => {
     const ok = { sub: LIST_URI, status_list: { bits: 1, lst: zlib.deflateSync(bitmap()).toString('base64url') } };
     const tampered = statusList(5).split('.');
