@@ -182,6 +182,17 @@ async function offer(id, claims) {
     const entry = offers.add(rep.Code, id, claims);
     return { id: entry.offerId, offer: link, qr: await qrcode.toString(link, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 }) };
 }
+// The claims made selectively disclosable (the signer's disclosureFrame): those a
+// verifier requests, so that a wallet that always discloses the requested claims
+// (the PCM Cloud web wallet refuses an empty frame) can present the credential.
+// Role credentials: org_did and roles, which the guard's login requests. The other
+// claims stay plain, so that every presentation still carries them: the guard
+// reads purposes without requesting it. Participant credentials: none.
+const SELECTIVE = ['org_did', 'roles'];
+const disclosed = (p) => {
+    const f = TYPES[p.id].claims === PERSON ? SELECTIVE.filter((k) => Object.prototype.hasOwnProperty.call(p.claims, k)) : [];
+    return f.length ? f : undefined;   // no frame at all rather than an empty one: the signer's default
+};
 async function issue(req) {
     // taken out before signing: one redemption per offer, and a failure is final
     const p = offers.take(req.Code);
@@ -193,7 +204,7 @@ async function issue(req) {
             body: JSON.stringify({
                 '@context': ['https://www.w3.org/2018/credentials/v1', 'https://w3id.org/security/suites/jws-2020/v1'],
                 type: ['VerifiableCredential', TYPES[p.id].vct], issuer: 'did:web:' + new URL(ORIGIN).hostname, issuanceDate: new Date().toISOString(),
-                format: 'dc+sd-jwt', credentialSubject: Object.assign({}, p.claims, { vct: vctOf(p.id) }), holder: req.Holder || undefined,
+                format: 'dc+sd-jwt', credentialSubject: Object.assign({}, p.claims, { vct: vctOf(p.id) }), disclosureFrame: disclosed(p), holder: req.Holder || undefined,
                 namespace: req.Namespace, group: req.Group, key: req.SignerKey, status: true, statuslisttype: 'application/statuslist+jwt', nonce: req.Code }) });
     } catch (e) {
         offers.failed(p, 'the signer did not answer: ' + e.message);
