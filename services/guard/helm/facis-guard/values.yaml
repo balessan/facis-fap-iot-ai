@@ -135,7 +135,8 @@ clients: []
 #    confidential: true
 #  - clientId: facis-nifi
 #    name: NiFi
-#    # NiFi OIDC callback (see services/simulation/k8s/nifi/nifi-oidc-patch.yaml)
+#    # NiFi OIDC callback (see services/simulation/k8s/nifi/nifi-oidc-patch.yaml);
+#    # behind an ingress also with the port: https://<nifi-host>:443/nifi-api/...
 #    redirectUris: [https://<nifi-host>:8443/nifi-api/access/oidc/callback]
 #    postLogoutRedirectUris: [https://<nifi-host>:8443/nifi/]
 #    audience: [facis-nifi]
