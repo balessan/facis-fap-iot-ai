@@ -106,7 +106,13 @@ data:
             # would fail); audience + issuer are checked via claim_validator
             use_jwks: true
             claim_validator:
-              audience: ["facis-lakehouse-api"]
+              # APISIX 3.13 expects an object here, not a list: a list fails
+              # schema validation, the route is not loaded and every
+              # /lakehouse/data request gets 404 while the pod shows Ready
+              audience:
+                claim: "aud"
+                required: true
+                match_with_client_id: true
               issuer:
                 valid_issuers: ["REPLACE-AT-DEPLOY: <trusted-issuer>"]
             token_signing_alg_values_expected: "RS256"
@@ -205,7 +211,7 @@ data:
                     end
                     local hmac = require("resty.openssl.hmac")
                     local str = require("resty.string")
-                    local h = hmac:new(sig_secret, "sha256")
+                    local h = hmac.new(sig_secret, "sha256")
                     local sig = str.to_hex(h:final(predicate .. "\n" .. cols_hdr))
                     ngx.req.set_header("X-Facis-Gateway", "facis-apisix")
                     ngx.req.set_header("X-Facis-Row-Predicate", predicate)
