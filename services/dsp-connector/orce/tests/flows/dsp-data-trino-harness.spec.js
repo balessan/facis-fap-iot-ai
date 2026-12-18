@@ -156,6 +156,71 @@ test('trino: Trino error response → 502 data_source_unavailable', async () => 
     }
 });
 
+// A slow Trino answers many times with a nextUri and no rows before the first data.
+function slowTrino(emptyAnswers) {
+    const seen = { polls: 0, cancelled: 0 };
+    const server = http.createServer((req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.method === 'DELETE') { seen.cancelled++; res.statusCode = 204; res.end(); return; }
+        seen.polls++;
+        const next = 'http://' + req.headers.host + '/page' + seen.polls;
+        if (seen.polls <= emptyAnswers) setTimeout(() => res.end(JSON.stringify({ nextUri: next })), 5);
+        else res.end(JSON.stringify({ columns: [{ name: 'hour' }], data: [['2026-04-01T00:00:00.000Z']] }));
+    });
+    return { server, seen };
+}
+
+test('trino: rows that come after more than 25 empty answers are returned', async () => {
+    const { server, seen } = slowTrino(94);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_ENFORCEMENT_OPTIONAL: 'true' },
+            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: null }) }
+        });
+        assert.equal(r.sent[0].statusCode, 200);
+        assert.equal(r.sent[0].payload.rowCount, 1);
+        assert.equal(seen.polls, 95);
+    } finally {
+        server.close();
+    }
+});
+
+test('trino: query not finished in time → 504 data_source_timeout, query cancelled, no partial result', async () => {
+    const { server, seen } = slowTrino(Infinity);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, DSP_TRINO_TIMEOUT_SECONDS: '0.3', OCM_ENFORCEMENT_OPTIONAL: 'true' },
+            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: null }) }
+        });
+        assert.equal(r.sent.length, 1);
+        assert.equal(r.sent[0].statusCode, 504);
+        assert.equal(r.sent[0].payload['dspace:code'], 'data_source_timeout');
+        assert.equal(r.sent[0].payload.rows, undefined);
+        for (let i = 0; i < 100 && !seen.cancelled; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+        assert.equal(seen.cancelled, 1);
+    } finally {
+        server.close();
+    }
+});
+
+test('trino: a connection left without an answer → 504 data_source_timeout', async () => {
+    const server = http.createServer(() => {});
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, DSP_TRINO_TIMEOUT_SECONDS: '0.2', OCM_ENFORCEMENT_OPTIONAL: 'true' },
+            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: null }) }
+        });
+        assert.equal(r.sent[0].statusCode, 504);
+        assert.equal(r.sent[0].payload['dspace:code'], 'data_source_timeout');
+    } finally {
+        server.closeAllConnections();
+        server.close();
+    }
+});
+
 test('trino: malformed from/to → 400 invalid_window, no request sent', async () => {
     const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
         env: { DSP_TRINO_URL: 'http://127.0.0.1:1', OCM_ENFORCEMENT_OPTIONAL: 'true' },

@@ -254,6 +254,9 @@ data:
             timeout: 5
         upstream:
           type: roundrobin
+          # The connector waits up to 100 s for Trino (DSP_TRINO_TIMEOUT_SECONDS);
+          # the default of 60 s would cut its answer off.
+          timeout: { connect: 10, send: 60, read: 115 }
           nodes:
             "facis-dsp-connector-orce.orce.svc.cluster.local:1880": 1
     #END
