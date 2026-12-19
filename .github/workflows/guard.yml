@@ -63,7 +63,8 @@ jobs:
           helm template guard services/guard/helm/facis-guard -f services/guard/local/values-local.yaml --show-only templates/clients-job.yaml \
             | grep '^  clients.json: ' \
             | jq -eR 'sub("^  clients.json: "; "") | fromjson | fromjson | .[] | select(.client_id == "facis-nifi")
-                | (.redirect_uris | map(sub("/nifi-api/access/oidc/callback$"; "/nifi/logout-complete"))) == .post_logout_redirect_uris'
+                | (.redirect_uris | map(sub("/nifi-api/access/oidc/callback$"; "/nifi/logout-complete")) | sort) == (.post_logout_redirect_uris | sort)' \
+            || { echo "facis-nifi in values-local.yaml: postLogoutRedirectUris must be its redirectUris with /nifi-api/access/oidc/callback replaced by /nifi/logout-complete" >&2; exit 1; }
           # Keycloak mode: a confidential client, and its secret required
           helm template guard services/guard/helm/facis-guard -f services/guard/local/values-local.yaml -f services/guard/local/values-keycloak.yaml >/dev/null
           if helm template guard services/guard/helm/facis-guard -f services/guard/local/values-local.yaml -f services/guard/local/values-keycloak.yaml --set existingSecrets.clients= >/dev/null 2>&1; then exit 1; fi
