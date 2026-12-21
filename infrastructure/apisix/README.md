@@ -92,6 +92,8 @@ Applied out of band like the other `infrastructure/` resources:
 
 ```bash
 kubectl apply -f infrastructure/apisix/apisix.yaml
+# after a change: both files are mounted with subPath, a running pod keeps the old ones
+kubectl -n orce rollout restart deployment/facis-apisix
 kubectl apply -f infrastructure/ingress/facis-ingress-apisix.yaml
 ```
 

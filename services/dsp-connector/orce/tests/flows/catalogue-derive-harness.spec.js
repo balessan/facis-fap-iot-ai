@@ -141,8 +141,9 @@ test('keeps existing catalogue on Trino failure', async () => {
 
 test('keeps existing catalogue when Trino does not finish in time', async () => {
     let port = 0;
+    let cancelled = 0;
     const server = http.createServer((req, res) => {
-        if (req.method === 'DELETE') { res.statusCode = 204; res.end(); return; } // the query is cancelled
+        if (req.method === 'DELETE') { cancelled++; res.statusCode = 204; res.end(); return; } // the query is cancelled
         res.setHeader('Content-Type', 'application/json');
         setTimeout(() => res.end(JSON.stringify({ nextUri: 'http://127.0.0.1:' + port + '/next' })), 2);
     });
@@ -157,6 +158,8 @@ test('keeps existing catalogue when Trino does not finish in time', async () => 
             flowCtx
         });
         assert.equal(flowCtx.get('catalogue'), sentinel, 'a partial, empty table list must not replace it');
+        for (let i = 0; i < 100 && !cancelled; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+        assert.equal(cancelled, 1, 'the query is cancelled');
     } finally {
         server.close();
     }
