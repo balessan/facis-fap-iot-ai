@@ -146,7 +146,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "{job=\"facis-audit\", event=~\"$event\"} | correlationId=~\".*${cid}.*\" |~ `refused|denied|rejected|failed|\"allow\":false`"
+          "expr": "{job=\"facis-audit\", event=~\"$event\"} | correlationId=~\".*${cid}.*\" |~ `refused|denied|rejected|failed|\"allow\":false` | line_format `{{.namespace}}/{{.app}}  {{__line__}}`"
         }
       ],
       "options": {
@@ -174,7 +174,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "{job=\"facis-audit\", event=~\"$event\"} | correlationId=~\".*${cid}.*\" |= `$text`"
+          "expr": "{job=\"facis-audit\", event=~\"$event\"} | correlationId=~\".*${cid}.*\" |= `$text` | line_format `{{.namespace}}/{{.app}}  {{__line__}}`"
         }
       ],
       "options": {

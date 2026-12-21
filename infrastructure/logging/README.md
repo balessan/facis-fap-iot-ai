@@ -7,7 +7,7 @@ web page: what happened, when, and everything that shares a correlation ID.
 | Part | Role |
 |---|---|
 | Collector (Grafana Alloy) | Reads the pods' output through the Kubernetes API, in the listed namespaces only. Keeps the audit events, drops everything else |
-| Loki | Stores them on a volume, 90 days by default |
+| Loki | Stores them on a volume, 90 days by default. Deletion on request is off. Grafana reaches it through a small proxy (nginx) that lets the reading paths pass and nothing else: a user of Grafana can send any request to its data source |
 | Grafana | The page, at `publicUrl`, with the dashboard "FACIS audit events". Login required |
 
 Only the chart is part of this repository, under Apache 2.0. Loki and Grafana are separate programs
@@ -17,13 +17,18 @@ under AGPL-3.0, run as their official, unmodified images; Alloy is under Apache 
 
 ```bash
 kubectl create namespace logging
-# admin-password: local account "admin"; oidc-client-secret: only with grafana.oidc
+# admin-password: local account "admin"; oidc-client-secret: only with grafana.oidc.
+# Each file holds the value alone, without a line end: printf '%s' "$value" > <file>
 kubectl -n logging create secret generic facis-logs \
   --from-file=admin-password=<file> --from-file=oidc-client-secret=<file>
 helm upgrade --install logs infrastructure/logging/chart -n logging \
   --set publicUrl=https://logs.<domain> --set grafana.existingSecret=facis-logs \
   --set ingress.annotations."cert-manager\.io/cluster-issuer"=<issuer>
 ```
+
+The collector may only connect to Loki, the DNS and the Kubernetes API. When the API server listens
+on another port than 443 or 6443 (`kubectl get endpointslices kubernetes`), set
+`collector.apiServerPorts`, otherwise no event arrives.
 
 The host needs a DNS record to the ingress controller. Grafana reads `admin-password` at its first
 start only; later, change it in Grafana.
@@ -49,6 +54,8 @@ namespace in `collect.namespaces`:
 - Text before the JSON (ORCE adds some) is removed.
 - The decision log of OPA is recognised too and stored as `opa.decision`, with the correlation ID
   from `input.correlation_id` or from the request's `X-Correlation-Id` header.
+- A correlation ID has letters, digits, `.`, `_` and `-`, 64 characters at most. Any other value
+  stays in the event but is not searchable as an ID.
 
 A component that cannot print its events sends them, one per line, to
 `http://facis-logs-collector.logging:3500/loki/api/v1/raw`, as the APISIX gateway does. Its pods must

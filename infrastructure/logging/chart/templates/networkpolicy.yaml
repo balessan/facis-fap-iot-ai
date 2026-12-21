@@ -1,5 +1,5 @@
 {{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
-{{- /* Loki has no login: only the collector writes to it and only Grafana reads it. */ -}}
+{{- /* Loki has no login: only the collector reaches it, and Grafana its reading proxy. */ -}}
 {{- define "logs.netpol" }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -11,20 +11,34 @@ spec:
     matchLabels:
       {{- include "logs.selector" .root | nindent 6 }}
       app.kubernetes.io/component: {{ .component }}
-  policyTypes: [Ingress]
+  policyTypes: [Ingress{{ if .egress }}, Egress{{ end }}]
   ingress:
-    {{- if .from }}
+    {{- range .rules }}
     - from: {{- toYaml .from | nindent 8 }}
       ports: [{ port: {{ .port }} }]
     {{- else }} []
     {{- end }}
+  {{- with .egress }}
+  egress: {{- toYaml . | nindent 4 }}
+  {{- end }}
 {{- end }}
-{{- $peer := list }}
-{{- range list "collector" "grafana" }}
-{{- $peer = append $peer (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "facis-logs" "app.kubernetes.io/instance" $.Release.Name "app.kubernetes.io/component" .))) }}
+{{- define "logs.peer" }}
+podSelector:
+  matchLabels:
+    {{- include "logs.selector" .root | nindent 4 }}
+    app.kubernetes.io/component: {{ .component }}
 {{- end }}
-{{- include "logs.netpol" (dict "root" . "component" "loki" "from" $peer "port" 3100) }}
+{{- $loki := include "logs.peer" (dict "root" . "component" "loki") | fromYaml }}
+{{- $collector := include "logs.peer" (dict "root" . "component" "collector") | fromYaml }}
+{{- $grafana := include "logs.peer" (dict "root" . "component" "grafana") | fromYaml }}
+{{- $ingress := dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .Values.ingress.controllerNamespace)) }}
+{{- $api := list }}{{ range .Values.collector.apiServerPorts }}{{ $api = append $api (dict "port" (int .)) }}{{ end }}
+{{- $dns := list (dict "port" 53 "protocol" "UDP") (dict "port" 53 "protocol" "TCP") }}
+{{- $intake := list }}{{ with .Values.intake.from }}{{ $intake = list (dict "from" . "port" 3500) }}{{ end }}
+{{- include "logs.netpol" (dict "root" . "component" "loki" "rules" (list (dict "from" (list $collector) "port" 3100) (dict "from" (list $grafana) "port" 3101))) }}
 ---
-{{- include "logs.netpol" (dict "root" . "component" "collector" "from" .Values.intake.from "port" 3500) }}
+{{- /* the collector reads every event: it can send them to Loki only */}}
+{{- include "logs.netpol" (dict "root" . "component" "collector" "rules" $intake
+      "egress" (list (dict "to" (list $loki) "ports" (list (dict "port" 3100))) (dict "ports" $dns) (dict "ports" $api))) }}
 ---
-{{- include "logs.netpol" (dict "root" . "component" "grafana" "from" (list (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .Values.ingress.controllerNamespace)))) "port" 3000) }}
+{{- include "logs.netpol" (dict "root" . "component" "grafana" "rules" (list (dict "from" (list $ingress) "port" 3000))) }}

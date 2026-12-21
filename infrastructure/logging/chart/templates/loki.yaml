@@ -1,5 +1,6 @@
 {{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
 {{- $config := tpl (.Files.Get "files/loki.yaml") . }}
+{{- $reader := .Files.Get "files/loki-reader.conf" }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -8,6 +9,8 @@ metadata:
 data:
   loki.yaml: |
     {{- $config | nindent 4 }}
+  reader.conf: |
+    {{- $reader | nindent 4 }}
 ---
 apiVersion: v1
 kind: Service
@@ -18,7 +21,9 @@ spec:
   selector:
     {{- include "logs.selector" . | nindent 4 }}
     app.kubernetes.io/component: loki
-  ports: [{ name: http, port: 3100, targetPort: http }]
+  ports:
+    - { name: http, port: 3100, targetPort: http }
+    - { name: reader, port: 3101, targetPort: reader }
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -38,7 +43,7 @@ spec:
         {{- include "logs.selector" . | nindent 8 }}
         app.kubernetes.io/component: loki
       annotations:
-        checksum/config: {{ $config | sha256sum }}
+        checksum/config: {{ print $config $reader | sha256sum }}
     spec:
       automountServiceAccountToken: false
       securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
@@ -48,14 +53,29 @@ spec:
           args: [-config.file=/etc/loki/loki.yaml]
           ports: [{ name: http, containerPort: 3100 }]
           readinessProbe: { httpGet: { path: /ready, port: http }, periodSeconds: 5 }
-          livenessProbe: { tcpSocket: { port: http }, initialDelaySeconds: 30, periodSeconds: 15 }
+          # /ready also fails when the ingester has stopped, while the port still answers
+          startupProbe: { httpGet: { path: /ready, port: http }, periodSeconds: 5, failureThreshold: 60 }
+          livenessProbe: { httpGet: { path: /ready, port: http }, periodSeconds: 15, timeoutSeconds: 5, failureThreshold: 4 }
           securityContext: {{- include "logs.container" . | nindent 12 }}
           resources: {{ toJson .Values.loki.resources }}
           volumeMounts:
             - { name: data, mountPath: /loki }
             - { name: config, mountPath: /etc/loki }
             - { name: tmp, mountPath: /tmp }
+        # Grafana's only way to Loki: the reading paths (files/loki-reader.conf)
+        - name: reader
+          image: "{{ .Values.loki.reader.image.repository }}:{{ .Values.loki.reader.image.tag }}"
+          command: [nginx, -c, /etc/loki-reader/reader.conf, -g, "daemon off;"]
+          ports: [{ name: reader, containerPort: 3101 }]
+          readinessProbe: { tcpSocket: { port: reader }, periodSeconds: 5 }
+          livenessProbe: { tcpSocket: { port: reader }, periodSeconds: 15 }
+          securityContext: {{- include "logs.container" . | nindent 12 }}
+          resources: {{ toJson .Values.loki.reader.resources }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/loki-reader }
+            - { name: reader-tmp, mountPath: /tmp }
       volumes:
+        - { name: reader-tmp, emptyDir: {} }
         - { name: config, configMap: { name: facis-logs-loki } }
         - { name: tmp, emptyDir: {} }
   volumeClaimTemplates:

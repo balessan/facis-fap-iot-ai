@@ -30,11 +30,23 @@ loki:
   resources:
     requests: { cpu: 50m, memory: 256Mi }
     limits: { memory: 1Gi }
+  # -- The proxy in front of Loki that Grafana uses: reading paths only
+  #    (files/loki-reader.conf).
+  reader:
+    image:
+      repository: nginx
+      tag: "1.29.3-alpine@sha256:b3c656d55d7ad751196f21b7fd2e8d4da9cb430e32f646adcf92441b72f82b14"
+    resources:
+      requests: { cpu: 10m, memory: 16Mi }
+      limits: { memory: 64Mi }
 
 collector:
   image:
     repository: grafana/alloy
     tag: "v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74"
+  # -- Ports of the Kubernetes API server, as a pod's network policy sees them (the
+  #    endpoint's port, not the service's): kubectl get endpointslices kubernetes
+  apiServerPorts: [443, 6443]
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 512Mi }
@@ -43,7 +55,7 @@ grafana:
   image:
     repository: grafana/grafana
     tag: "13.3.3@sha256:0446304a3080a17bd1a795e37471547791d04ca3a72f40279013202e04a61e64"
-  # -- Secret with the keys admin-password (local account "admin") and, with oidc,
+  # -- Secret with the keys admin-password (local account "admin", not empty) and, with oidc,
   #    oidc-client-secret. Created before the install, required.
   existingSecret: ""
   # -- Login with an OpenID Connect provider. Only accounts with the client role `viewer`

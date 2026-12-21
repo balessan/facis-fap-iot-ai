@@ -50,6 +50,7 @@ data:
       - opa
       - limit-count
       - proxy-rewrite
+      - serverless-pre-function
       - request-id
       - http-logger
     plugin_attr:
@@ -65,7 +66,7 @@ data:
           status: "$status"
           latency: "$request_time"
           route_id: "$route_id"
-          remote_addr: "$remote_addr"
+          remote_addr: "$http_x_real_ip"
         timeout: 5
   # Standalone route table (hot-reloaded every second).
   apisix.yaml: |
@@ -124,6 +125,22 @@ data:
           # URL params pass through untouched).
           proxy-rewrite:
             regex_uri: ["^/lakehouse/data/(.*)$", "/api/data/$1"]
+          # A correlation id is an identifier: anything else a caller sends there is
+          # dropped before request-id (which would keep and log it), and replaced.
+          serverless-pre-function:
+            _meta: { priority: 12100 }   # request-id has 12015: this one runs first
+            phase: rewrite
+            functions:
+              - |
+                return function(conf, ctx)
+                  -- not core.request.header: it keeps a copy of the headers, where request-id
+                  -- then adds the id as X-Correlation-Id; the policy engine's log, read by the
+                  -- collector, needs the lower-case name the other headers have
+                  local cid = ngx.req.get_headers()["x-correlation-id"]
+                  if cid and (type(cid) ~= "string" or #cid > 64 or cid:find("[^%w._-]")) then
+                    ngx.req.clear_header("X-Correlation-Id")
+                  end
+                end
           # The request's correlation id: the caller's, or a new one. The policy
           # engine and the connector receive it, and log it too.
           request-id:
@@ -144,8 +161,12 @@ data:
               status: "$status"
               latency: "$request_time"
               route_id: "$route_id"
-              remote_addr: "$remote_addr"
+              # the ingress controller's address is $remote_addr: the caller's is in X-Real-IP
+              remote_addr: "$http_x_real_ip"
             timeout: 5
+            # the collector can restart without losing the events of that minute
+            max_retry_count: 12
+            retry_delay: 5
         upstream:
           type: roundrobin
           nodes:

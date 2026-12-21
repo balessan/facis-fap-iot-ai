@@ -53,6 +53,12 @@ loki.process "audit" {
     selector = "{namespace=~\".+\"} !~ \"\\\"event\\\": ?\\\"|\\\"msg\\\":\\\"Decision Log\\\"\""
     action   = "drop"
   }
+  // a token must never be in an event; if one is, it is not stored.
+  // Before the fields are read, so that none of them keeps it
+  stage.replace {
+    expression = "(eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_.~-]+)"
+    replace    = "[token removed]"
+  }
   // ORCE writes a prefix before the JSON
   stage.regex { expression = "(?P<json>\\{.*\\})" }
   stage.json {
@@ -79,14 +85,14 @@ loki.process "audit" {
     expression = "(?s)^([^a-z].*|.*[^A-Za-z0-9_.-].*|.{64,}|)$"
   }
   stage.labels { values = { event = "" } }
+  // an identifier, not free text
+  stage.template {
+    source   = "correlationId"
+    template = "{{ `{{ regexReplaceAll \"^(.*[^A-Za-z0-9._-].*|.{65,})$\" .Value \"\" }}` }}"
+  }
   stage.structured_metadata { values = { correlationId = "" } }
   stage.static_labels { values = { job = "facis-audit" } }
   stage.output { source = "json" }
-  // a token must never be in an event; if one is, it is not stored
-  stage.replace {
-    expression = "(eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_.~-]+)"
-    replace    = "[token removed]"
-  }
   forward_to = [loki.write.store.receiver]
 }
 

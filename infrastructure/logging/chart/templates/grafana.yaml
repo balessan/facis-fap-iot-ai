@@ -10,7 +10,7 @@ data:
   datasource.yaml: |
     apiVersion: 1
     datasources:
-      - { name: Loki, uid: loki, type: loki, access: proxy, url: "http://facis-logs-loki:3100", isDefault: true, editable: false }
+      - { name: Loki, uid: loki, type: loki, access: proxy, url: "http://facis-logs-loki:3101", isDefault: true, editable: false }
   dashboards.yaml: |
     apiVersion: 1
     providers:
@@ -64,6 +64,21 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext: { runAsNonRoot: true, runAsUser: 472, runAsGroup: 472, fsGroup: 472, seccompProfile: { type: RuntimeDefault } }
+      initContainers:
+        # with an empty password Grafana would take its default one, "admin"
+        - name: admin-password
+          image: "{{ .Values.grafana.image.repository }}:{{ .Values.grafana.image.tag }}"
+          command:
+            - sh
+            - -c
+            - |
+              [ -n "$(printf '%s' "$ADMIN_PASSWORD" | tr -d '[:space:]')" ] && exit 0
+              echo "the key admin-password of the Secret is empty"; exit 1
+          env:
+            - name: ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: admin-password } }
+          securityContext: {{- include "logs.container" . | nindent 12 }}
+          resources: {{ toJson .Values.grafana.resources }}
       containers:
         - name: grafana
           image: "{{ .Values.grafana.image.repository }}:{{ .Values.grafana.image.tag }}"
@@ -80,7 +95,12 @@ spec:
             - { name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false" }
             - { name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false" }
             - { name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true" }
+            - { name: GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED, value: "true" }
             - { name: GF_NEWS_NEWS_FEED_ENABLED, value: "false" }
+            # nothing leaves by a link without a login, and /metrics (no login) is off
+            - { name: GF_SNAPSHOTS_EXTERNAL_ENABLED, value: "false" }
+            - { name: GF_PUBLIC_DASHBOARDS_ENABLED, value: "false" }
+            - { name: GF_METRICS_ENABLED, value: "false" }
             - name: GF_SECURITY_ADMIN_PASSWORD
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: admin-password } }
             {{- with .Values.grafana.oidc }}
