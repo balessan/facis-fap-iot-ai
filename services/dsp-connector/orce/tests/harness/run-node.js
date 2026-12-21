@@ -213,6 +213,8 @@ async function runNode(flowPath, nodeId, opts) {
         flow: flowApi,
         context: contextApi,
         console,
+        setTimeout,
+        clearTimeout,
         util,
         Buffer,
         Date,
