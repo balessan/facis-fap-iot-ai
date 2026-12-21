@@ -497,9 +497,6 @@ cases:
     requirements: [FR-IAM-006]
     expect: [guard:error]
     wiring: guard.dependency_hangs
-    gap:
-      reason: "the HTTP request nodes have no timeout of their own: a dependency that never answers holds the login for 120 s (Node-RED's default httpRequestTimeout) before it is refused"
-      owner: guard
 
   - id: NEG-GUARD-038
     title: Purpose not allowed for the application

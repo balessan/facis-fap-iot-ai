@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # What the decision log must never hold (NFR-ICAM-04). The gateway sends the whole
 # request as input: its headers carry the caller's token and cookies, and the query of
-# a data link its signature. It also asks for the whole facis.apisix package, so the
-# answer holds the decoded token. OPA applies this to each decision before logging it.
+# a data link its signature. A caller that asks for the whole facis.apisix package,
+# rather than its result, also gets the decoded token in the answer. OPA applies this to each decision before logging it.
 package system.log
 
 import rego.v1

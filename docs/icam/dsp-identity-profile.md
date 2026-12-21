@@ -78,8 +78,8 @@ Authorization: Bearer <issuer-signed JWT>~<disclosure>~...~<key-binding JWT>
 
 ## Verifying it (F4)
 
-The provider refuses the request (401, body `dspace:Error` with a `dspace:code`) unless every check
-passes. Verification is mandatory (`DSP_IAM_ENFORCE=enforce`, the default). A failed or unreachable
+The provider refuses the request (body `dspace:Error` with a `dspace:code`) unless every check
+passes: 401, or 503 `unavailable` when its crypto provider does not answer. Verification is mandatory (`DSP_IAM_ENFORCE=enforce`, the default). A failed or unreachable
 check refuses, and every decision is logged with a correlation id (`X-Correlation-Id`).
 
 | Check | Refusal code |

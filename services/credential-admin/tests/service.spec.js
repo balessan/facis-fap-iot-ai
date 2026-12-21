@@ -27,6 +27,19 @@ test('an administrator grants roles; the member picks up a credential with exact
     assert.strictEqual(mine.credentials[0].revocable, true);
 });
 
+test('audit: an issuance seen later, in the background, keeps the correlation id of its offer', async () => {
+    const { correlate } = require('../app/core/store');
+    const { svc, issuer } = setup();
+    await svc.setGrant(ADMIN, ADA.sub, { roles: ['data_analyst'], purposes: ['analytics'], validUntil: until });
+    const o = await correlate(() => svc.pickUp(ADA));
+    issuer.redeem(o.id, 42);
+    await correlate(() => svc.refresh());   // another request, or the timer
+    const offered = svc.store.data.history.find((e) => e.action === 'offer.created');
+    const issued = svc.store.data.history.find((e) => e.action === 'credential.issued');
+    assert.match(offered.correlationId, /^[0-9a-f-]{36}$/);
+    assert.strictEqual(issued.correlationId, offered.correlationId);
+});
+
 test('only administrators manage, only in their organisation, never their own roles', async () => {
     const { svc } = setup();
     await assert.rejects(svc.members(ADA), { status: 403 });

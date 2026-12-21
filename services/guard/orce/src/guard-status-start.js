@@ -22,13 +22,13 @@ if (!a) return answer(404, { state: 'unknown' });
 if (a.status === 'done') return answer(200, { state: 'done', redirect_to: a.redirectTo });
 if (a.status === 'refused') return answer(200, { state: 'refused', message: a.message });
 if (a.status === 'error') return answer(200, { state: 'error' });
+if (a.status === 'expired') return answer(200, { state: 'expired' });
 if (Date.now() > a.expires) {
     a.status = 'expired';
     flow.set('guardAttempts', attempts);
     node.log(JSON.stringify({ event: 'guard.login.unfinished', at: new Date().toISOString(), correlationId: a.cid, reason: 'expired', client_id: a.appClient }));
     return answer(200, { state: 'expired' });
 }
-if (a.status === 'expired') return answer(200, { state: 'expired' });
 // one evaluation at a time per attempt: a concurrent poll just waits
 if (a.busy) return answer(200, { state: 'pending' });
 a.busy = true;

@@ -544,9 +544,19 @@ test('lockout: platform failures are not counted', async () => {
     const c = await configured();
     for (let i = 0; i < 6; i++) {
         const s = await startLogin(c);
-        await run(c, 'guard-refuse', { _guard: { attemptId: s.id, refusal: { reason: 'policy engine unavailable', countsAsFailure: false } } });
+        const r = await run(c, 'guard-refuse', { _guard: { attemptId: s.id, refusal: { reason: 'policy engine unavailable', countsAsFailure: false } } });
+        assert.match(r.result[0].payload.message, /temporarily unavailable/);
+        assert.doesNotMatch(r.result[0].payload.message, /valid role credential/, 'the user is not blamed');
     }
     deq(c.flowCtx.get('guardLockouts') || {}, {});
+});
+
+test('lockout: a locked holder is told so, not that the service is down', async () => {
+    const c = await configured();
+    c.flowCtx.set('guardLockouts', { ['holder:' + HOLDER]: { failures: [], until: Date.now() + 60000 } });
+    const s = await startLogin(c);
+    const r = await run(c, 'guard-refuse', { _guard: { attemptId: s.id, holder: HOLDER, refusal: { reason: 'holder locked out after repeated failures', countsAsFailure: false } } });
+    assert.match(r.result[0].payload.message, /Too many failed attempts/);
 });
 
 test('admin lockouts: disabled without a token, bearer required, list and lift', async () => {
@@ -1036,6 +1046,10 @@ test('audit: a login that ends without a verdict is logged when it expires', asy
     const r = await run(c, 'guard-status-start', req({ attempt: s.id }));
     const e = r.logs.map((l) => JSON.parse(l)).find((x) => x.event === 'guard.login.unfinished');
     deq([e.correlationId, e.reason], [a.cid, 'expired']);
+    // the page keeps polling: the event is not repeated
+    const again = await run(c, 'guard-status-start', req({ attempt: s.id }));
+    deq(again.logs, []);
+    deq(again.result[1].payload, { state: 'expired' });
 });
 
 test('login page: the hint about a refusal only the wallet saw starts hidden', async () => {

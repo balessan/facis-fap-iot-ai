@@ -36,7 +36,11 @@ if (a && a.remembered) {
 if (a) {
     a.busy = false;
     a.status = 'refused';
-    a.message = 'The login was refused. Check that you presented a valid role credential for this application.';
+    const hl = g.holder && (flow.get('guardLockouts') || {})['holder:' + g.holder];
+    if (r.countsAsFailure) a.message = 'The login was refused. Check that you presented a valid role credential for this application.';
+    else if (hl && hl.until > now) a.message = 'Too many failed attempts. Logins are paused for a while.';
+    // not the user's doing: their credential may be fine
+    else a.message = 'Your credential could not be checked: the login service is temporarily unavailable. Try again in a few minutes.';
     flow.set('guardAttempts', attempts);
 }
 if (cfg && cfg.ok && r.countsAsFailure) {
