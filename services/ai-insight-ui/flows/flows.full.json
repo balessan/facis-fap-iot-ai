@@ -582,7 +582,7 @@
     "type": "function",
     "z": "tab-llm-router",
     "name": "Prepare Trino Context Request",
-    "func": "// Adapter: accept either FAP §9 (msg._req.payload) or legacy (msg.data.recordDetails).\n// The dispatcher routes both shapes here; we normalise to a single internal\n// reading so the rest of the flow stays unchanged.\nlet src;\nif (msg._req && msg._req.payload) {\n    src = msg._req.payload;\n    msg._fap = true;\n} else {\n    src = (msg.data && msg.data.recordDetails) || {};\n    msg._fap = false;\n}\n\nmsg.originalLLMRequest = {\n    userQuestion: src.userQuestion || src.query,\n    selectedProvider: src.selectedProvider || 'openai',\n    conversationContext: src.conversationContext || [],\n    session: msg.data && msg.data.session,\n    params: src.params || {}\n};\n\n// Build Trino context query\nconst params = msg.originalLLMRequest.params;\nconst explicitWindow = !!(params.start_ts && params.end_ts);\n// Default window is anchored on MAX(hour) inside the SQL builder when\n// no explicit window is given — wall-clock NOW would miss every gold\n// row whenever the simulator's clock has drifted (60x acceleration).\nconst startTs = params.start_ts || '';\nconst endTs = params.end_ts || '';\n\n// Keycloak token request\nconst tokenUrl = env.get('FACIS_KEYCLOAK_URL') || 'https://identity.facis.cloud/realms/facis/protocol/openid-connect/token';\nconst clientId = env.get('FACIS_OIDC_CLIENT_ID') || 'trino';\nconst clientSecret = env.get('FACIS_OIDC_CLIENT_SECRET') || '';\nconst username = env.get('FACIS_TRINO_USER') || 'admin';\nconst password = env.get('FACIS_TRINO_PASSWORD') || '';\n\nmsg.url = tokenUrl;\nmsg.method = 'POST';\nmsg.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };\nmsg.payload = `grant_type=password&client_id=${clientId}&client_secret=${clientSecret}&username=${username}&password=${password}&scope=openid`;\n\nmsg.trinoQuery = {\n    startTs: startTs,\n    endTs: endTs,\n    explicitWindow: explicitWindow\n};\n\nreturn msg;\n",
+    "func": "// Adapter: accept either FAP §9 (msg._req.payload) or legacy (msg.data.recordDetails).\n// The dispatcher routes both shapes here; we normalise to a single internal\n// reading so the rest of the flow stays unchanged.\nlet src;\nif (msg._req && msg._req.payload) {\n    src = msg._req.payload;\n    msg._fap = true;\n} else {\n    src = (msg.data && msg.data.recordDetails) || {};\n    msg._fap = false;\n}\n\nmsg.originalLLMRequest = {\n    userQuestion: src.userQuestion || src.query,\n    selectedProvider: src.selectedProvider || 'openai',\n    conversationContext: src.conversationContext || [],\n    session: msg.data && msg.data.session,\n    params: src.params || {}\n};\n\n// Build Trino context query\nconst params = msg.originalLLMRequest.params;\nconst explicitWindow = !!(params.start_ts && params.end_ts);\n// Default window is anchored on MAX(hour) inside the SQL builder when\n// no explicit window is given — wall-clock NOW would miss every gold\n// row whenever the simulator's clock has drifted (60x acceleration).\nconst startTs = params.start_ts || '';\nconst endTs = params.end_ts || '';\n\nmsg.trinoQuery = {\n    startTs: startTs,\n    endTs: endTs,\n    explicitWindow: explicitWindow\n};\nreturn msg;\n",
     "outputs": 1,
     "noerr": 0,
     "initialize": "",
@@ -598,22 +598,43 @@
   },
   {
     "id": "keycloak-token-request",
-    "type": "http request",
+    "type": "function",
     "z": "tab-llm-router",
-    "name": "Keycloak Token",
-    "method": "POST",
-    "ret": "obj",
-    "paytoqs": "ignore",
-    "url": "",
-    "tls": "",
-    "persist": false,
-    "proxy": "",
-    "insecureHTTPParser": false,
-    "authType": "",
-    "senderr": true,
+    "name": "the service's own token for the lakehouse",
+    "func": "// SPDX-License-Identifier: Apache-2.0\n// The service's own access token for the lakehouse (FR-IAM-008): no password, no client\n// secret, no key in the service. Embedded in the flows by embed.py; edit it here only.\n//   1. the pod's Kubernetes identity (a projected, short-lived token) opens a session in\n//      OpenBao, whose role lets this service sign with its own key and nothing else;\n//   2. OpenBao signs the key binding of a one-time presentation of the service's\n//      FapServiceCredential, addressed to the guard;\n//   3. the guard checks it and answers a token of a few minutes, kept until shortly\n//      before it expires.\n// Settings: FACIS_SERVICE_TOKEN_URL (the guard's /guard/service/token),\n//   FACIS_SERVICE_CREDENTIAL_FILE (the SD-JWT VC; useless without the key),\n//   FACIS_SERVICE_BAO_ADDR, FACIS_SERVICE_BAO_ROLE, FACIS_SERVICE_KEY (<mount>/<key>),\n//   FACIS_SERVICE_K8S_TOKEN_FILE, FACIS_SERVICE_AUDIENCE (default facis-lakehouse).\n// libs: crypto, fs, url, httpmod (http), https.\n// Outputs: 1 = msg.trinoAuth = {access_token, user, expires_at, source};\n//          2 = no token: msg.serviceTokenError, and a 503 answer without details.\nconst setting = (k, d) => {\n    const v = String(env.get(k) || d || '').trim();\n    if (!v) throw new Error(k + ' is not set');\n    return v;\n};\nconst call = (what, target, method, headers, body) => new Promise((resolve, reject) => {\n    const u = new url.URL(target);\n    const r = (u.protocol === 'https:' ? https : httpmod).request(u, { method, headers }, (res) => {\n        let data = '';\n        res.on('data', (c) => { data += c; });\n        res.on('error', reject);\n        res.on('end', () => {\n            clearTimeout(timer);\n            let j = null;\n            try { j = JSON.parse(data); } catch (e) { j = null; }\n            // the status only: an answer can hold a token\n            if (res.statusCode !== 200 || !j) reject(new Error(what + ' answered HTTP ' + res.statusCode + (j && j.correlation_id ? ', correlation id ' + j.correlation_id : '')));\n            else resolve(j);\n        });\n    });\n    const timer = setTimeout(() => r.destroy(new Error(what + ' did not answer in 10 s')), 10000);\n    r.on('error', (e) => { clearTimeout(timer); reject(e); });\n    r.end(body);\n});\nconst b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');\n\nasync function obtain() {\n    const tokenUrl = setting('FACIS_SERVICE_TOKEN_URL');\n    const credential = fs.readFileSync(setting('FACIS_SERVICE_CREDENTIAL_FILE'), 'utf8').trim();\n    if (!/^[\\w-]+\\.[\\w-]+\\.[\\w-]+~([\\w-]+~)*$/.test(credential)) throw new Error('the credential file holds no SD-JWT VC');\n    const bao = setting('FACIS_SERVICE_BAO_ADDR').replace(/\\/+$/, '') + '/v1/';\n    const json = { 'content-type': 'application/json' };\n    const session = await call('OpenBao login', bao + 'auth/' + setting('FACIS_SERVICE_BAO_AUTH', 'kubernetes') + '/login', 'POST', json, JSON.stringify({\n        role: setting('FACIS_SERVICE_BAO_ROLE'), jwt: fs.readFileSync(setting('FACIS_SERVICE_K8S_TOKEN_FILE'), 'utf8').trim() }));\n    const key = setting('FACIS_SERVICE_KEY');\n    const at = key.lastIndexOf('/');\n    const input = b64u({ alg: 'ES256', typ: 'kb+jwt' }) + '.' + b64u({ aud: tokenUrl, iat: Math.floor(Date.now() / 1000), nonce: crypto.randomUUID(),\n        sd_hash: crypto.createHash('sha256').update(credential).digest('base64url') });\n    const signed = await call('OpenBao signature', bao + key.slice(0, at) + '/sign/' + key.slice(at + 1) + '/sha2-256', 'POST',\n        Object.assign({ 'x-vault-token': session.auth.client_token }, json), JSON.stringify({ input: Buffer.from(input).toString('base64'), marshaling_algorithm: 'jws' }));\n    const t = await call('the guard', tokenUrl, 'POST', { 'content-type': 'application/x-www-form-urlencoded', 'x-correlation-id': crypto.randomUUID() }, new url.URLSearchParams({\n        grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange', subject_token_type: 'urn:facis:token-type:sd-jwt-vc-presentation',\n        subject_token: credential + input + '.' + signed.data.signature.split(':').pop(), audience: setting('FACIS_SERVICE_AUDIENCE', 'facis-lakehouse') }).toString());\n    const claims = JSON.parse(Buffer.from(t.access_token.split('.')[1], 'base64url').toString('utf8'));\n    return { access_token: t.access_token, user: claims.sub, expires_at: claims.exp * 1000, source: 'fap_service_credential' };\n}\n\n(async () => {\n    try {\n        // one exchange at a time: calls that arrive meanwhile wait for the same token\n        let kept = global.get('facisServiceToken');\n        if (msg.trinoForceRefresh || !kept || (!kept.pending && kept.value.expires_at < Date.now() + 45000)) {\n            const pending = obtain();\n            kept = { pending };\n            global.set('facisServiceToken', kept);\n            try { kept.value = await pending; delete kept.pending; } catch (e) { global.set('facisServiceToken', null); throw e; }\n        }\n        msg.trinoAuth = Object.assign({}, kept.pending ? await kept.pending : kept.value);\n        node.send([msg, null]);\n    } catch (e) {\n        node.warn(JSON.stringify({ event: 'service.token', at: new Date().toISOString(), result: 'unavailable', reason: e.message }));\n        msg.serviceTokenError = e.message;\n        msg.statusCode = 503;\n        msg.headers = { 'Content-Type': 'application/json' };\n        msg.payload = { detail: 'the service has no access to the data source at the moment' };\n        node.send([null, msg]);\n    }\n})();\nreturn null;\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "crypto",
+        "module": "crypto"
+      },
+      {
+        "var": "fs",
+        "module": "fs"
+      },
+      {
+        "var": "url",
+        "module": "url"
+      },
+      {
+        "var": "httpmod",
+        "module": "http"
+      },
+      {
+        "var": "https",
+        "module": "https"
+      }
+    ],
     "x": 640,
     "y": 200,
     "wires": [
+      [
+        "build-trino-sql"
+      ],
       [
         "build-trino-sql"
       ]
@@ -624,7 +645,7 @@
     "type": "function",
     "z": "tab-llm-router",
     "name": "Build Trino SQL Query",
-    "func": "const token = msg.payload?.access_token;\nif (!token) {\n    node.warn('Failed to get Keycloak token, proceeding without Trino context');\n    msg.trinoContext = { error: 'No Trino context available (auth failed)' };\n    return [null, msg]; // Skip Trino, go to LLM directly\n}\n\nconst trinoHost = env.get('FACIS_TRINO_HOST') || '212.132.83.150';\nconst trinoPort = env.get('FACIS_TRINO_PORT') || '8443';\nconst startTs = msg.trinoQuery?.startTs;\nconst endTs = msg.trinoQuery?.endTs;\n\n// Query recent Gold Layer data for context\nconst explicitWindow = msg.trinoQuery?.explicitWindow === true;\nconst windowClause = explicitWindow\n    ? `WHERE hour >= from_iso8601_timestamp('${startTs}') AND hour < from_iso8601_timestamp('${endTs}')`\n    : `WHERE hour > (SELECT MAX(hour) FROM gold.net_grid_hourly) - INTERVAL '168' HOUR`;\nconst sql = `SELECT \\n    hour,\\n    avg_consumption_kw,\\n    avg_generation_kw,\\n    net_grid_kw,\\n    estimated_hourly_cost_eur\\nFROM gold.net_grid_hourly\\n${windowClause}\\nORDER BY hour DESC\\nLIMIT 48`;\n\nmsg.url = `https://${trinoHost}:${trinoPort}/v1/statement`;\nmsg.method = 'POST';\nmsg.headers = {\n    'Authorization': 'Bearer ' + token,\n    'Content-Type': 'text/plain',\n    'X-Trino-User': env.get('FACIS_TRINO_USER') || 'admin',\n    'X-Trino-Catalog': 'hive',\n    'X-Trino-Schema': 'default'\n};\nmsg.payload = sql;\nmsg.trinoToken = token;\n\nreturn [msg, null];\n",
+    "func": "const token = msg.trinoAuth?.access_token;\nif (!token) {\n    node.warn('Failed to get Keycloak token, proceeding without Trino context');\n    msg.trinoContext = { error: 'No Trino context available (auth failed)' };\n    return [null, msg]; // Skip Trino, go to LLM directly\n}\n\nconst trinoHost = env.get('FACIS_TRINO_HOST') || '212.132.83.150';\nconst trinoPort = env.get('FACIS_TRINO_PORT') || '8443';\nconst startTs = msg.trinoQuery?.startTs;\nconst endTs = msg.trinoQuery?.endTs;\n\n// Query recent Gold Layer data for context\nconst explicitWindow = msg.trinoQuery?.explicitWindow === true;\nconst windowClause = explicitWindow\n    ? `WHERE hour >= from_iso8601_timestamp('${startTs}') AND hour < from_iso8601_timestamp('${endTs}')`\n    : `WHERE hour > (SELECT MAX(hour) FROM gold.net_grid_hourly) - INTERVAL '168' HOUR`;\nconst sql = `SELECT \\n    hour,\\n    avg_consumption_kw,\\n    avg_generation_kw,\\n    net_grid_kw,\\n    estimated_hourly_cost_eur\\nFROM gold.net_grid_hourly\\n${windowClause}\\nORDER BY hour DESC\\nLIMIT 48`;\n\nmsg.url = `https://${trinoHost}:${trinoPort}/v1/statement`;\nmsg.method = 'POST';\nmsg.headers = {\n    'Authorization': 'Bearer ' + token,\n    'Content-Type': 'text/plain',\n    'X-Trino-User': msg.trinoAuth.user,\n    'X-Trino-Catalog': 'hive',\n    'X-Trino-Schema': 'default'\n};\nmsg.payload = sql;\nmsg.trinoToken = token;\n\nreturn [msg, null];\n",
     "outputs": 2,
     "noerr": 0,
     "initialize": "",
@@ -880,8 +901,8 @@
     "id": "prepare-trino-auth",
     "type": "function",
     "z": "tab-trino-query",
-    "name": "Prepare Trino Auth",
-    "func": "// Adapter: accept either FAP §9 (msg._req.payload) or legacy (msg.data.recordDetails).\n// The dispatcher routes both shapes here. We synthesise an originalTrinoRequest\n// shape that downstream nodes can read uniformly via msg.originalTrinoRequest.recordDetails.\nif (msg._req && msg._req.payload) {\n    msg._fap = true;\n    msg.originalTrinoRequest = {\n        recordDetails: msg._req.payload,\n        session: msg.data && msg.data.session\n    };\n} else {\n    msg._fap = false;\n    msg.originalTrinoRequest = msg.data;\n}\n\n// Build Keycloak token request\nconst tokenUrl = env.get('FACIS_KEYCLOAK_URL') || 'https://identity.facis.cloud/realms/facis/protocol/openid-connect/token';\nconst clientId = env.get('FACIS_OIDC_CLIENT_ID') || 'trino';\nconst clientSecret = env.get('FACIS_OIDC_CLIENT_SECRET') || '';\nconst username = env.get('FACIS_TRINO_USER') || 'admin';\nconst password = env.get('FACIS_TRINO_PASSWORD') || '';\n\nmsg.url = tokenUrl;\nmsg.method = 'POST';\nmsg.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };\nmsg.payload = `grant_type=password&client_id=${clientId}&client_secret=${clientSecret}&username=${username}&password=${password}&scope=openid`;\n\nreturn msg;\n",
+    "name": "Prepare Trino query",
+    "func": "// Adapter: accept either FAP §9 (msg._req.payload) or legacy (msg.data.recordDetails).\n// The dispatcher routes both shapes here. We synthesise an originalTrinoRequest\n// shape that downstream nodes can read uniformly via msg.originalTrinoRequest.recordDetails.\nif (msg._req && msg._req.payload) {\n    msg._fap = true;\n    msg.originalTrinoRequest = {\n        recordDetails: msg._req.payload,\n        session: msg.data && msg.data.session\n    };\n} else {\n    msg._fap = false;\n    msg.originalTrinoRequest = msg.data;\n}\n\nreturn msg;\n",
     "outputs": 1,
     "noerr": 0,
     "initialize": "",
@@ -897,22 +918,43 @@
   },
   {
     "id": "trino-token-fetch",
-    "type": "http request",
+    "type": "function",
     "z": "tab-trino-query",
-    "name": "Keycloak Token",
-    "method": "POST",
-    "ret": "obj",
-    "paytoqs": "ignore",
-    "url": "",
-    "tls": "",
-    "persist": false,
-    "proxy": "",
-    "insecureHTTPParser": false,
-    "authType": "",
-    "senderr": true,
+    "name": "the service's own token for the lakehouse",
+    "func": "// SPDX-License-Identifier: Apache-2.0\n// The service's own access token for the lakehouse (FR-IAM-008): no password, no client\n// secret, no key in the service. Embedded in the flows by embed.py; edit it here only.\n//   1. the pod's Kubernetes identity (a projected, short-lived token) opens a session in\n//      OpenBao, whose role lets this service sign with its own key and nothing else;\n//   2. OpenBao signs the key binding of a one-time presentation of the service's\n//      FapServiceCredential, addressed to the guard;\n//   3. the guard checks it and answers a token of a few minutes, kept until shortly\n//      before it expires.\n// Settings: FACIS_SERVICE_TOKEN_URL (the guard's /guard/service/token),\n//   FACIS_SERVICE_CREDENTIAL_FILE (the SD-JWT VC; useless without the key),\n//   FACIS_SERVICE_BAO_ADDR, FACIS_SERVICE_BAO_ROLE, FACIS_SERVICE_KEY (<mount>/<key>),\n//   FACIS_SERVICE_K8S_TOKEN_FILE, FACIS_SERVICE_AUDIENCE (default facis-lakehouse).\n// libs: crypto, fs, url, httpmod (http), https.\n// Outputs: 1 = msg.trinoAuth = {access_token, user, expires_at, source};\n//          2 = no token: msg.serviceTokenError, and a 503 answer without details.\nconst setting = (k, d) => {\n    const v = String(env.get(k) || d || '').trim();\n    if (!v) throw new Error(k + ' is not set');\n    return v;\n};\nconst call = (what, target, method, headers, body) => new Promise((resolve, reject) => {\n    const u = new url.URL(target);\n    const r = (u.protocol === 'https:' ? https : httpmod).request(u, { method, headers }, (res) => {\n        let data = '';\n        res.on('data', (c) => { data += c; });\n        res.on('error', reject);\n        res.on('end', () => {\n            clearTimeout(timer);\n            let j = null;\n            try { j = JSON.parse(data); } catch (e) { j = null; }\n            // the status only: an answer can hold a token\n            if (res.statusCode !== 200 || !j) reject(new Error(what + ' answered HTTP ' + res.statusCode + (j && j.correlation_id ? ', correlation id ' + j.correlation_id : '')));\n            else resolve(j);\n        });\n    });\n    const timer = setTimeout(() => r.destroy(new Error(what + ' did not answer in 10 s')), 10000);\n    r.on('error', (e) => { clearTimeout(timer); reject(e); });\n    r.end(body);\n});\nconst b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');\n\nasync function obtain() {\n    const tokenUrl = setting('FACIS_SERVICE_TOKEN_URL');\n    const credential = fs.readFileSync(setting('FACIS_SERVICE_CREDENTIAL_FILE'), 'utf8').trim();\n    if (!/^[\\w-]+\\.[\\w-]+\\.[\\w-]+~([\\w-]+~)*$/.test(credential)) throw new Error('the credential file holds no SD-JWT VC');\n    const bao = setting('FACIS_SERVICE_BAO_ADDR').replace(/\\/+$/, '') + '/v1/';\n    const json = { 'content-type': 'application/json' };\n    const session = await call('OpenBao login', bao + 'auth/' + setting('FACIS_SERVICE_BAO_AUTH', 'kubernetes') + '/login', 'POST', json, JSON.stringify({\n        role: setting('FACIS_SERVICE_BAO_ROLE'), jwt: fs.readFileSync(setting('FACIS_SERVICE_K8S_TOKEN_FILE'), 'utf8').trim() }));\n    const key = setting('FACIS_SERVICE_KEY');\n    const at = key.lastIndexOf('/');\n    const input = b64u({ alg: 'ES256', typ: 'kb+jwt' }) + '.' + b64u({ aud: tokenUrl, iat: Math.floor(Date.now() / 1000), nonce: crypto.randomUUID(),\n        sd_hash: crypto.createHash('sha256').update(credential).digest('base64url') });\n    const signed = await call('OpenBao signature', bao + key.slice(0, at) + '/sign/' + key.slice(at + 1) + '/sha2-256', 'POST',\n        Object.assign({ 'x-vault-token': session.auth.client_token }, json), JSON.stringify({ input: Buffer.from(input).toString('base64'), marshaling_algorithm: 'jws' }));\n    const t = await call('the guard', tokenUrl, 'POST', { 'content-type': 'application/x-www-form-urlencoded', 'x-correlation-id': crypto.randomUUID() }, new url.URLSearchParams({\n        grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange', subject_token_type: 'urn:facis:token-type:sd-jwt-vc-presentation',\n        subject_token: credential + input + '.' + signed.data.signature.split(':').pop(), audience: setting('FACIS_SERVICE_AUDIENCE', 'facis-lakehouse') }).toString());\n    const claims = JSON.parse(Buffer.from(t.access_token.split('.')[1], 'base64url').toString('utf8'));\n    return { access_token: t.access_token, user: claims.sub, expires_at: claims.exp * 1000, source: 'fap_service_credential' };\n}\n\n(async () => {\n    try {\n        // one exchange at a time: calls that arrive meanwhile wait for the same token\n        let kept = global.get('facisServiceToken');\n        if (msg.trinoForceRefresh || !kept || (!kept.pending && kept.value.expires_at < Date.now() + 45000)) {\n            const pending = obtain();\n            kept = { pending };\n            global.set('facisServiceToken', kept);\n            try { kept.value = await pending; delete kept.pending; } catch (e) { global.set('facisServiceToken', null); throw e; }\n        }\n        msg.trinoAuth = Object.assign({}, kept.pending ? await kept.pending : kept.value);\n        node.send([msg, null]);\n    } catch (e) {\n        node.warn(JSON.stringify({ event: 'service.token', at: new Date().toISOString(), result: 'unavailable', reason: e.message }));\n        msg.serviceTokenError = e.message;\n        msg.statusCode = 503;\n        msg.headers = { 'Content-Type': 'application/json' };\n        msg.payload = { detail: 'the service has no access to the data source at the moment' };\n        node.send([null, msg]);\n    }\n})();\nreturn null;\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "crypto",
+        "module": "crypto"
+      },
+      {
+        "var": "fs",
+        "module": "fs"
+      },
+      {
+        "var": "url",
+        "module": "url"
+      },
+      {
+        "var": "httpmod",
+        "module": "http"
+      },
+      {
+        "var": "https",
+        "module": "https"
+      }
+    ],
     "x": 590,
     "y": 180,
     "wires": [
+      [
+        "execute-trino-sql"
+      ],
       [
         "execute-trino-sql"
       ]
@@ -923,7 +965,7 @@
     "type": "function",
     "z": "tab-trino-query",
     "name": "Execute Trino SQL",
-    "func": "const token = msg.payload?.access_token;\nif (!token) {\n    msg.data = {\n        topic: 'error',\n        recordDetails: { message: 'Failed to authenticate with Keycloak for Trino access' }\n    };\n    if (msg._fap) {\n        msg._result = { ok: false, errors: { integration: { service: 'keycloak', message: 'token grant failed' } } };\n    }\n    msg._socketId = msg._socketId || msg.originalTrinoRequest?.session?._socketId;\n    return [null, msg];\n}\n\nconst trinoHost = env.get('FACIS_TRINO_HOST') || '212.132.83.150';\nconst trinoPort = env.get('FACIS_TRINO_PORT') || '8443';\nconst queryType = msg.originalTrinoRequest?.recordDetails?.queryType || 'kpi-summary';\nconst params = msg.originalTrinoRequest?.recordDetails?.params || {};\n// When start_ts/end_ts are not supplied, anchor on the LATEST hour in the\n// target gold table (sim-clock-aware). Wall-clock defaults would miss\n// every row when the simulator is running at >1x acceleration.\nconst explicitWindow = !!(params.start_ts && params.end_ts);\n// the bounds go into the SQL text: ISO 8601 timestamps only\nconst ISO = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:\\d{2})?$/;\nconst known = queryType === 'kpi-summary';   // named queries only: no SQL from the client\nif (!known || (explicitWindow && !(ISO.test(params.start_ts) && ISO.test(params.end_ts)))) {\n    const message = known ? 'start_ts and end_ts must be ISO 8601 timestamps' : 'unknown query type';\n    msg.data = { topic: 'error', recordDetails: { message } };\n    if (msg._fap) msg._result = { ok: false, errors: { action: message } };\n    msg._socketId = msg._socketId || msg.originalTrinoRequest?.session?._socketId;\n    return [null, msg];\n}\nconst startTs = params.start_ts || '';\nconst endTs = params.end_ts || '';\n\nlet sql = '';\nswitch(queryType) {\n    case 'kpi-summary':\n        sql = `SELECT \\n            AVG(net_grid_kw) as avg_net_grid,\\n            AVG(avg_generation_kw) as avg_pv_generation,\\n            SUM(estimated_hourly_cost_eur) as total_cost\\n        FROM gold.net_grid_hourly\\n        WHERE ${explicitWindow ? `hour >= from_iso8601_timestamp('${startTs}') AND hour < from_iso8601_timestamp('${endTs}')` : `hour > (SELECT MAX(hour) FROM gold.net_grid_hourly) - INTERVAL '168' HOUR`}`;\n        break;\n}\n\nmsg.url = `https://${trinoHost}:${trinoPort}/v1/statement`;\nmsg.method = 'POST';\nmsg.headers = {\n    'Authorization': 'Bearer ' + token,\n    'Content-Type': 'text/plain',\n    'X-Trino-User': env.get('FACIS_TRINO_USER') || 'admin',\n    'X-Trino-Catalog': 'hive',\n    'X-Trino-Schema': 'default'\n};\nmsg.payload = sql;\nmsg.trinoQueryType = queryType;\n\nreturn [msg, null];\n",
+    "func": "const token = msg.trinoAuth?.access_token;\nif (!token) {\n    msg.data = {\n        topic: 'error',\n        recordDetails: { message: 'Failed to authenticate with Keycloak for Trino access' }\n    };\n    if (msg._fap) {\n        msg._result = { ok: false, errors: { integration: { service: 'guard', message: 'no service token for the lakehouse' } } };\n    }\n    msg._socketId = msg._socketId || msg.originalTrinoRequest?.session?._socketId;\n    return [null, msg];\n}\n\nconst trinoHost = env.get('FACIS_TRINO_HOST') || '212.132.83.150';\nconst trinoPort = env.get('FACIS_TRINO_PORT') || '8443';\nconst queryType = msg.originalTrinoRequest?.recordDetails?.queryType || 'kpi-summary';\nconst params = msg.originalTrinoRequest?.recordDetails?.params || {};\n// When start_ts/end_ts are not supplied, anchor on the LATEST hour in the\n// target gold table (sim-clock-aware). Wall-clock defaults would miss\n// every row when the simulator is running at >1x acceleration.\nconst explicitWindow = !!(params.start_ts && params.end_ts);\n// the bounds go into the SQL text: ISO 8601 timestamps only\nconst ISO = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:\\d{2})?$/;\nconst known = queryType === 'kpi-summary';   // named queries only: no SQL from the client\nif (!known || (explicitWindow && !(ISO.test(params.start_ts) && ISO.test(params.end_ts)))) {\n    const message = known ? 'start_ts and end_ts must be ISO 8601 timestamps' : 'unknown query type';\n    msg.data = { topic: 'error', recordDetails: { message } };\n    if (msg._fap) msg._result = { ok: false, errors: { action: message } };\n    msg._socketId = msg._socketId || msg.originalTrinoRequest?.session?._socketId;\n    return [null, msg];\n}\nconst startTs = params.start_ts || '';\nconst endTs = params.end_ts || '';\n\nlet sql = '';\nswitch(queryType) {\n    case 'kpi-summary':\n        sql = `SELECT \\n            AVG(net_grid_kw) as avg_net_grid,\\n            AVG(avg_generation_kw) as avg_pv_generation,\\n            SUM(estimated_hourly_cost_eur) as total_cost\\n        FROM gold.net_grid_hourly\\n        WHERE ${explicitWindow ? `hour >= from_iso8601_timestamp('${startTs}') AND hour < from_iso8601_timestamp('${endTs}')` : `hour > (SELECT MAX(hour) FROM gold.net_grid_hourly) - INTERVAL '168' HOUR`}`;\n        break;\n}\n\nmsg.url = `https://${trinoHost}:${trinoPort}/v1/statement`;\nmsg.method = 'POST';\nmsg.headers = {\n    'Authorization': 'Bearer ' + token,\n    'Content-Type': 'text/plain',\n    'X-Trino-User': msg.trinoAuth.user,\n    'X-Trino-Catalog': 'hive',\n    'X-Trino-Schema': 'default'\n};\nmsg.payload = sql;\nmsg.trinoQueryType = queryType;\n\nreturn [msg, null];\n",
     "outputs": 2,
     "noerr": 0,
     "initialize": "",
@@ -1214,47 +1256,49 @@
     "y": 100,
     "wires": [
       [
-        "kpi_broadcast_prepare_auth"
-      ]
-    ]
-  },
-  {
-    "id": "kpi_broadcast_prepare_auth",
-    "type": "function",
-    "z": "tab_aiui_kpi_broadcast",
-    "name": "Prepare Keycloak Auth",
-    "func": "// Build the same Keycloak token request as tab-trino-query's prepare-trino-auth.\n// This is the broadcast path — no msg._req or msg.data to forward; the result\n// goes straight to a fan-out broadcast (no requestId).\n//\n// Env vars: prefer the cluster's AI_INSIGHT_TRINO__OIDC_* (the actual injected\n// names per the helm chart), fall back to FACIS_* for older naming.\nconst formEncode = (pairs) => Object.entries(pairs)\n    .map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v))\n    .join('&');\n\nconst tokenUrl = env.get('AI_INSIGHT_TRINO__OIDC_TOKEN_URL') || env.get('FACIS_KEYCLOAK_URL') || 'https://identity.facis.cloud/realms/facis/protocol/openid-connect/token';\nconst clientId = env.get('AI_INSIGHT_TRINO__OIDC_CLIENT_ID') || env.get('FACIS_OIDC_CLIENT_ID') || 'OIDC';\nconst clientSecret = env.get('AI_INSIGHT_TRINO__OIDC_CLIENT_SECRET') || env.get('FACIS_OIDC_CLIENT_SECRET') || '';\nconst username = env.get('AI_INSIGHT_TRINO__OIDC_USERNAME') || env.get('FACIS_TRINO_USER') || 'test';\nconst password = env.get('AI_INSIGHT_TRINO__OIDC_PASSWORD') || env.get('FACIS_TRINO_PASSWORD') || '';\nconst scope = env.get('AI_INSIGHT_TRINO__OIDC_SCOPE') || 'openid';\n\nmsg.url = tokenUrl;\nmsg.method = 'POST';\nmsg.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };\nmsg.payload = formEncode({\n    grant_type: 'password',\n    client_id: clientId,\n    client_secret: clientSecret,\n    username,\n    password,\n    scope,\n});\n\nreturn msg;\n",
-    "outputs": 1,
-    "noerr": 0,
-    "initialize": "",
-    "finalize": "",
-    "libs": [],
-    "x": 380,
-    "y": 100,
-    "wires": [
-      [
         "kpi_broadcast_token_request"
       ]
     ]
   },
   {
     "id": "kpi_broadcast_token_request",
-    "type": "http request",
+    "type": "function",
     "z": "tab_aiui_kpi_broadcast",
-    "name": "Keycloak Token",
-    "method": "POST",
-    "ret": "obj",
-    "paytoqs": "ignore",
-    "url": "",
-    "tls": "aiinsight-tls-noverify",
-    "persist": false,
-    "proxy": "",
-    "insecureHTTPParser": false,
-    "authType": "",
-    "senderr": true,
+    "name": "the service's own token for the lakehouse",
+    "func": "// SPDX-License-Identifier: Apache-2.0\n// The service's own access token for the lakehouse (FR-IAM-008): no password, no client\n// secret, no key in the service. Embedded in the flows by embed.py; edit it here only.\n//   1. the pod's Kubernetes identity (a projected, short-lived token) opens a session in\n//      OpenBao, whose role lets this service sign with its own key and nothing else;\n//   2. OpenBao signs the key binding of a one-time presentation of the service's\n//      FapServiceCredential, addressed to the guard;\n//   3. the guard checks it and answers a token of a few minutes, kept until shortly\n//      before it expires.\n// Settings: FACIS_SERVICE_TOKEN_URL (the guard's /guard/service/token),\n//   FACIS_SERVICE_CREDENTIAL_FILE (the SD-JWT VC; useless without the key),\n//   FACIS_SERVICE_BAO_ADDR, FACIS_SERVICE_BAO_ROLE, FACIS_SERVICE_KEY (<mount>/<key>),\n//   FACIS_SERVICE_K8S_TOKEN_FILE, FACIS_SERVICE_AUDIENCE (default facis-lakehouse).\n// libs: crypto, fs, url, httpmod (http), https.\n// Outputs: 1 = msg.trinoAuth = {access_token, user, expires_at, source};\n//          2 = no token: msg.serviceTokenError, and a 503 answer without details.\nconst setting = (k, d) => {\n    const v = String(env.get(k) || d || '').trim();\n    if (!v) throw new Error(k + ' is not set');\n    return v;\n};\nconst call = (what, target, method, headers, body) => new Promise((resolve, reject) => {\n    const u = new url.URL(target);\n    const r = (u.protocol === 'https:' ? https : httpmod).request(u, { method, headers }, (res) => {\n        let data = '';\n        res.on('data', (c) => { data += c; });\n        res.on('error', reject);\n        res.on('end', () => {\n            clearTimeout(timer);\n            let j = null;\n            try { j = JSON.parse(data); } catch (e) { j = null; }\n            // the status only: an answer can hold a token\n            if (res.statusCode !== 200 || !j) reject(new Error(what + ' answered HTTP ' + res.statusCode + (j && j.correlation_id ? ', correlation id ' + j.correlation_id : '')));\n            else resolve(j);\n        });\n    });\n    const timer = setTimeout(() => r.destroy(new Error(what + ' did not answer in 10 s')), 10000);\n    r.on('error', (e) => { clearTimeout(timer); reject(e); });\n    r.end(body);\n});\nconst b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');\n\nasync function obtain() {\n    const tokenUrl = setting('FACIS_SERVICE_TOKEN_URL');\n    const credential = fs.readFileSync(setting('FACIS_SERVICE_CREDENTIAL_FILE'), 'utf8').trim();\n    if (!/^[\\w-]+\\.[\\w-]+\\.[\\w-]+~([\\w-]+~)*$/.test(credential)) throw new Error('the credential file holds no SD-JWT VC');\n    const bao = setting('FACIS_SERVICE_BAO_ADDR').replace(/\\/+$/, '') + '/v1/';\n    const json = { 'content-type': 'application/json' };\n    const session = await call('OpenBao login', bao + 'auth/' + setting('FACIS_SERVICE_BAO_AUTH', 'kubernetes') + '/login', 'POST', json, JSON.stringify({\n        role: setting('FACIS_SERVICE_BAO_ROLE'), jwt: fs.readFileSync(setting('FACIS_SERVICE_K8S_TOKEN_FILE'), 'utf8').trim() }));\n    const key = setting('FACIS_SERVICE_KEY');\n    const at = key.lastIndexOf('/');\n    const input = b64u({ alg: 'ES256', typ: 'kb+jwt' }) + '.' + b64u({ aud: tokenUrl, iat: Math.floor(Date.now() / 1000), nonce: crypto.randomUUID(),\n        sd_hash: crypto.createHash('sha256').update(credential).digest('base64url') });\n    const signed = await call('OpenBao signature', bao + key.slice(0, at) + '/sign/' + key.slice(at + 1) + '/sha2-256', 'POST',\n        Object.assign({ 'x-vault-token': session.auth.client_token }, json), JSON.stringify({ input: Buffer.from(input).toString('base64'), marshaling_algorithm: 'jws' }));\n    const t = await call('the guard', tokenUrl, 'POST', { 'content-type': 'application/x-www-form-urlencoded', 'x-correlation-id': crypto.randomUUID() }, new url.URLSearchParams({\n        grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange', subject_token_type: 'urn:facis:token-type:sd-jwt-vc-presentation',\n        subject_token: credential + input + '.' + signed.data.signature.split(':').pop(), audience: setting('FACIS_SERVICE_AUDIENCE', 'facis-lakehouse') }).toString());\n    const claims = JSON.parse(Buffer.from(t.access_token.split('.')[1], 'base64url').toString('utf8'));\n    return { access_token: t.access_token, user: claims.sub, expires_at: claims.exp * 1000, source: 'fap_service_credential' };\n}\n\n(async () => {\n    try {\n        // one exchange at a time: calls that arrive meanwhile wait for the same token\n        let kept = global.get('facisServiceToken');\n        if (msg.trinoForceRefresh || !kept || (!kept.pending && kept.value.expires_at < Date.now() + 45000)) {\n            const pending = obtain();\n            kept = { pending };\n            global.set('facisServiceToken', kept);\n            try { kept.value = await pending; delete kept.pending; } catch (e) { global.set('facisServiceToken', null); throw e; }\n        }\n        msg.trinoAuth = Object.assign({}, kept.pending ? await kept.pending : kept.value);\n        node.send([msg, null]);\n    } catch (e) {\n        node.warn(JSON.stringify({ event: 'service.token', at: new Date().toISOString(), result: 'unavailable', reason: e.message }));\n        msg.serviceTokenError = e.message;\n        msg.statusCode = 503;\n        msg.headers = { 'Content-Type': 'application/json' };\n        msg.payload = { detail: 'the service has no access to the data source at the moment' };\n        node.send([null, msg]);\n    }\n})();\nreturn null;\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "crypto",
+        "module": "crypto"
+      },
+      {
+        "var": "fs",
+        "module": "fs"
+      },
+      {
+        "var": "url",
+        "module": "url"
+      },
+      {
+        "var": "httpmod",
+        "module": "http"
+      },
+      {
+        "var": "https",
+        "module": "https"
+      }
+    ],
     "x": 600,
     "y": 100,
     "wires": [
+      [
+        "kpi_broadcast_execute_sql"
+      ],
       [
         "kpi_broadcast_execute_sql"
       ]
@@ -1265,7 +1309,7 @@
     "type": "function",
     "z": "tab_aiui_kpi_broadcast",
     "name": "Execute kpi-summary SQL",
-    "func": "const token = msg.payload?.access_token;\nif (!token) {\n    node.warn('KPI broadcast: failed to fetch Keycloak token; skipping cycle');\n    return null;\n}\n\nconst trinoHost = env.get('AI_INSIGHT_TRINO__HOST') || env.get('FACIS_TRINO_HOST') || '212.132.83.150';\nconst trinoPort = env.get('AI_INSIGHT_TRINO__PORT') || env.get('FACIS_TRINO_PORT') || '8443';\nconst trinoUser = env.get('AI_INSIGHT_TRINO__USER') || env.get('FACIS_TRINO_USER') || 'test';\nconst trinoCatalog = env.get('AI_INSIGHT_TRINO__CATALOG') || 'fap-iotai-stackable';\nconst trinoSchema  = env.get('AI_INSIGHT_TRINO__TARGET_SCHEMA') || env.get('AI_INSIGHT_TRINO__SCHEMA') || 'gold';\nconst tableNetGrid = env.get('AI_INSIGHT_TRINO__TABLE_NET_GRID_HOURLY') || 'net_grid_hourly';\n\n// Anchor the 24h window on the LATEST hour present in gold, not on wall-clock\n// NOW. The simulator runs at 60x acceleration, so its emitted timestamps\n// diverge from real time fast — a `WHERE hour >= NOW() - 24h` window misses\n// every gold row whenever sim_time has drifted past the wall-clock NOW ± 24h\n// band. MAX(hour) is what 'right now' means in this dataset; using it keeps\n// the broadcast meaningful regardless of how long the sim has been running\n// or how far ahead/behind sim time has wandered.\nconst sql = `SELECT \\n    AVG(net_grid_kw) AS avg_net_grid,\\n    AVG(avg_generation_kw) AS avg_pv_generation,\\n    SUM(estimated_hourly_cost_eur) AS total_cost,\\n    CAST((SELECT MAX(hour) FROM ${trinoSchema}.${tableNetGrid}) AS VARCHAR) AS data_as_of\\nFROM ${trinoSchema}.${tableNetGrid}\\nWHERE hour > (SELECT MAX(hour) FROM ${trinoSchema}.${tableNetGrid}) - INTERVAL '24' HOUR\\n  AND hour <= (SELECT MAX(hour) FROM ${trinoSchema}.${tableNetGrid})`;\n\n// Trino's /v1/statement returns a paginated chain (queued → planning → running\n// → finished, follow nextUri at each step). Headers must persist across pages,\n// so stash them under msg._trinoNextHeaders for the collect-pages loop below.\nmsg._trinoNextHeaders = {\n    'Authorization': 'Bearer ' + token,\n    'X-Trino-User': trinoUser,\n    'X-Trino-Catalog': trinoCatalog,\n    'X-Trino-Schema': trinoSchema\n};\nmsg.url = `https://${trinoHost}:${trinoPort}/v1/statement`;\nmsg.method = 'POST';\nmsg.headers = Object.assign({ 'Content-Type': 'text/plain' }, msg._trinoNextHeaders);\nmsg.payload = sql;\nmsg._trinoRows = [];\nmsg._trinoColumns = [];\n\nreturn msg;\n",
+    "func": "const token = msg.trinoAuth?.access_token;\nif (!token) {\n    node.warn('KPI broadcast: no service token for the lakehouse; skipping cycle');\n    return null;\n}\n\nconst trinoHost = env.get('AI_INSIGHT_TRINO__HOST') || env.get('FACIS_TRINO_HOST') || '212.132.83.150';\nconst trinoPort = env.get('AI_INSIGHT_TRINO__PORT') || env.get('FACIS_TRINO_PORT') || '8443';\nconst trinoUser = msg.trinoAuth.user;\nconst trinoCatalog = env.get('AI_INSIGHT_TRINO__CATALOG') || 'fap-iotai-stackable';\nconst trinoSchema  = env.get('AI_INSIGHT_TRINO__TARGET_SCHEMA') || env.get('AI_INSIGHT_TRINO__SCHEMA') || 'gold';\nconst tableNetGrid = env.get('AI_INSIGHT_TRINO__TABLE_NET_GRID_HOURLY') || 'net_grid_hourly';\n\n// Anchor the 24h window on the LATEST hour present in gold, not on wall-clock\n// NOW. The simulator runs at 60x acceleration, so its emitted timestamps\n// diverge from real time fast — a `WHERE hour >= NOW() - 24h` window misses\n// every gold row whenever sim_time has drifted past the wall-clock NOW ± 24h\n// band. MAX(hour) is what 'right now' means in this dataset; using it keeps\n// the broadcast meaningful regardless of how long the sim has been running\n// or how far ahead/behind sim time has wandered.\nconst sql = `SELECT \\n    AVG(net_grid_kw) AS avg_net_grid,\\n    AVG(avg_generation_kw) AS avg_pv_generation,\\n    SUM(estimated_hourly_cost_eur) AS total_cost,\\n    CAST((SELECT MAX(hour) FROM ${trinoSchema}.${tableNetGrid}) AS VARCHAR) AS data_as_of\\nFROM ${trinoSchema}.${tableNetGrid}\\nWHERE hour > (SELECT MAX(hour) FROM ${trinoSchema}.${tableNetGrid}) - INTERVAL '24' HOUR\\n  AND hour <= (SELECT MAX(hour) FROM ${trinoSchema}.${tableNetGrid})`;\n\n// Trino's /v1/statement returns a paginated chain (queued → planning → running\n// → finished, follow nextUri at each step). Headers must persist across pages,\n// so stash them under msg._trinoNextHeaders for the collect-pages loop below.\nmsg._trinoNextHeaders = {\n    'Authorization': 'Bearer ' + token,\n    'X-Trino-User': trinoUser,\n    'X-Trino-Catalog': trinoCatalog,\n    'X-Trino-Schema': trinoSchema\n};\nmsg.url = `https://${trinoHost}:${trinoPort}/v1/statement`;\nmsg.method = 'POST';\nmsg.headers = Object.assign({ 'Content-Type': 'text/plain' }, msg._trinoNextHeaders);\nmsg.payload = sql;\nmsg._trinoRows = [];\nmsg._trinoColumns = [];\n\nreturn msg;\n",
     "outputs": 1,
     "noerr": 0,
     "initialize": "",
@@ -1288,7 +1332,7 @@
     "ret": "obj",
     "paytoqs": "ignore",
     "url": "",
-    "tls": "aiinsight-tls-noverify",
+    "tls": "",
     "persist": false,
     "proxy": "",
     "insecureHTTPParser": false,

@@ -104,6 +104,25 @@ if (!['msb', 'lsb'].includes(statusListBitOrder)) errors.push('GUARD_STATUS_LIST
 const firstPartyClients = list('GUARD_FIRST_PARTY_CLIENTS');
 if (firstPartyClients.length === 0) errors.push('GUARD_FIRST_PARTY_CLIENTS is required');
 
+// Service login (POST /guard/service/token): off unless GUARD_SERVICE_VCTS names the
+// credential types accepted for it.
+let service = null;
+if (raw('GUARD_SERVICE_VCTS')) {
+    service = {
+        vcts: list('GUARD_SERVICE_VCTS'),
+        audiences: list('GUARD_SERVICE_AUDIENCES'),
+        clientId: required('GUARD_SERVICE_CLIENT_ID'),
+        tokenUrl: required('GUARD_SERVICE_TOKEN_URL'),
+        policyUrl: baseUrl('GUARD_SERVICE_POLICY_URL', required('GUARD_SERVICE_POLICY_URL')),
+        hydraPublic: baseUrl('GUARD_HYDRA_PUBLIC_URL', required('GUARD_HYDRA_PUBLIC_URL')),
+        presentationTtl: 120,
+        requestTimeoutMs: 10000
+    };
+    if (service.audiences.length === 0) errors.push('GUARD_SERVICE_AUDIENCES is required with GUARD_SERVICE_VCTS');
+    // its own client: a browser must not get a service token through the login page
+    if (firstPartyClients.includes(service.clientId)) errors.push('GUARD_SERVICE_CLIENT_ID must not be a first-party client');
+}
+
 const cfg = {
     ok: false,
     errors,
@@ -123,6 +142,7 @@ const cfg = {
         rejectedStatus: 'presentation-rejected'
     },
     firstPartyClients,
+    service,
     statusListOrigins,
     issuerDidOrigins: issuerDidOrigins.length ? issuerDidOrigins : statusListOrigins,
     statusListBitOrder,

@@ -311,8 +311,13 @@ refused ai-insight-ui-store-no-key "externalSecrets.llm.remoteKey is required" \
 
 # --- DSP connector --------------------------------------------------------------
 chart dsp-connector services/dsp-connector/helm/facis-dsp-connector
-dsp_secrets=(--set dsp.hmacSecret=placeholder --set dsp.pg.password=placeholder --set dedicatedOrce.adminToken=placeholder)
-dsp_store=("${store[@]}"
+# the connector's own identity towards the lakehouse: required, there is no password
+dsp_identity=(--set dsp.serviceIdentity.tokenUrl=https://guard.example/guard/service/token
+       --set dsp.serviceIdentity.credentialSecret=placeholder
+       --set dsp.serviceIdentity.openbao.address=https://openbao.example:8200
+       --set dsp.serviceIdentity.openbao.role=placeholder --set dsp.serviceIdentity.openbao.key=transit/placeholder)
+dsp_secrets=("${dsp_identity[@]}" --set dsp.hmacSecret=placeholder --set dsp.pg.password=placeholder --set dedicatedOrce.adminToken=placeholder)
+dsp_store=("${dsp_identity[@]}" "${store[@]}"
        --set dsp.renderSecret=false --set dedicatedOrce.renderAdminSecret=false
        --set externalSecrets.dspSecrets.remoteKey=dsp/secrets
        --set externalSecrets.orceAdmin.remoteKey=dsp/orce-admin)
@@ -329,7 +334,9 @@ render dsp-connector-example -f "${root}/${path}/values-icam.example.yaml" \
 refused dsp-connector-store-and-secret "needs dsp.renderSecret=false" \
   "${dsp_secrets[@]}" "${store[@]}" --set externalSecrets.dspSecrets.remoteKey=dsp/secrets
 refused dsp-connector-store-no-key "externalSecrets.dspSecrets.remoteKey is required" \
-  "${store[@]}" --set dsp.renderSecret=false --set dedicatedOrce.adminToken=placeholder
+  "${dsp_identity[@]}" "${store[@]}" --set dsp.renderSecret=false --set dedicatedOrce.adminToken=placeholder
+refused dsp-connector-no-identity "dsp.serviceIdentity.tokenUrl is required" \
+  "${dsp_secrets[@]}" --set dsp.serviceIdentity.tokenUrl=
 
 # --- SFTP ingestion -------------------------------------------------------------
 chart sftp-ingestion services/sftp-ingestion-service/helm/facis-sftp-ingestion

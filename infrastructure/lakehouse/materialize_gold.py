@@ -36,7 +36,7 @@ from setup_lakehouse import (
     AuthRefreshingSession,
     execute,
     execute_ddl,
-    resolve_credentials,
+    resolve_connection,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -267,16 +267,13 @@ def main() -> None:
     print("  Convert Gold VIEWS → Iceberg TABLES for fast queries")
     print("=" * 72)
 
-    username, password, client_secret, keycloak_url, trino_host, trino_port, catalog, s3_bucket = (
-        resolve_credentials(args)
-    )
+    trino_host, trino_port, catalog, s3_bucket = resolve_connection(args)
 
     # AuthRefreshingSession handles 401-on-token-expiry transparently. Gold
     # materialization touches 12 tables and can comfortably exceed the
-    # 5-minute Keycloak token TTL on first deploy after a long stall.
+    # 5-minute life of the service token on first deploy after a long stall.
     conn = AuthRefreshingSession(
         trino_host, trino_port, catalog,
-        keycloak_url, username, password, client_secret,
     )
 
     materialize_all(conn, catalog, s3_bucket, args.tables, args.dry_run)

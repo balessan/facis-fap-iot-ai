@@ -128,7 +128,8 @@ creates a presentation request differs. `loginProvider.verifier.api` selects it:
    Insight: `AI_INSIGHT_AUTH__ISSUER=<publicUrl>/`, `AI_INSIGHT_AUTH__JWKS_URL=<publicUrl>/.well-known/jwks.json`,
    `AI_INSIGHT_AUTH__ROLES_CLAIM=roles`, `AI_INSIGHT_AUTH__AUDIENCE` = the client's audience.
 
-The ingress routes only `/oauth2/`, `/.well-known/`, `/userinfo` and the login pages. The
+The ingress routes only `/oauth2/`, `/.well-known/`, `/userinfo`, the login pages and, when
+`serviceLogin.enabled`, `/guard/service/token`. The
 authorization server's admin API, the lockout endpoints and the policy engine stay inside the
 cluster, and network policies restrict who reaches them.
 

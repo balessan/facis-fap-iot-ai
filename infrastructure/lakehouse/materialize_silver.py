@@ -39,7 +39,7 @@ from setup_lakehouse import (
     AuthRefreshingSession,
     execute,
     load_env_file,
-    resolve_credentials,
+    resolve_connection,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -223,16 +223,13 @@ def main() -> None:
     print("  Incremental MERGE INTO silver.* FROM bronze.*")
     print("=" * 72)
 
-    username, password, client_secret, keycloak_url, trino_host, trino_port, catalog, s3_bucket = (
-        resolve_credentials(args)
-    )
+    trino_host, trino_port, catalog, s3_bucket = resolve_connection(args)
 
     # AuthRefreshingSession handles 401-on-token-expiry transparently. Long
     # backlog catch-up runs (post-HMS-zombie outage 2026-05-02) commonly
-    # exceed the 5-minute Keycloak token TTL; the session refreshes + retries.
+    # exceed the 5-minute life of the service token; the session refreshes + retries.
     conn = AuthRefreshingSession(
         trino_host, trino_port, catalog,
-        keycloak_url, username, password, client_secret,
     )
 
     materialize_all(conn, catalog, s3_bucket, args.tables, args.full_refresh, args.dry_run)

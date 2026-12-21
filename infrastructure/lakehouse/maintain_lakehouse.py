@@ -25,7 +25,7 @@ import logging
 import sys
 import time
 
-from setup_lakehouse import AuthRefreshingSession, resolve_credentials
+from setup_lakehouse import AuthRefreshingSession, resolve_connection
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -48,7 +48,7 @@ METADATA_PROPS = (
 def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser()
     ap.add_argument("--env-file", default=None)
-    # resolve_credentials() reads these too (mirrors the materializer parsers).
+    # resolve_connection() reads these too (mirrors the materializer parsers).
     ap.add_argument("--catalog", default=None)
     ap.add_argument("--s3-bucket", default=None)
     ap.add_argument(
@@ -112,11 +112,9 @@ def maintain(conn, catalog: str, schema: str, table: str) -> bool:
 
 def main() -> int:
     args = parse_args()
-    username, password, client_secret, keycloak_url, trino_host, trino_port, catalog, _ = (
-        resolve_credentials(args)
-    )
+    trino_host, trino_port, catalog, _ = resolve_connection(args)
     conn = AuthRefreshingSession(
-        trino_host, trino_port, catalog, keycloak_url, username, password, client_secret
+        trino_host, trino_port, catalog,
     )
 
     total, failed = 0, 0

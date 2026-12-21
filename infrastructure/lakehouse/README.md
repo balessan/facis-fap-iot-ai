@@ -59,9 +59,9 @@ kubectl create configmap facis-gold-scripts \
   --from-file=setup_lakehouse.py=infrastructure/lakehouse/setup_lakehouse.py \
   -n stackable
 
-# Shared credentials for both CronJobs:
-kubectl create secret generic facis-lakehouse-credentials \
-  --from-env-file=.env.cluster -n stackable
+# The jobs log in to Trino with their own FapServiceCredential, no password: the
+# ConfigMap facis-lakehouse-service-identity and the credential's Secret, see
+# services/service-identity/README.md
 
 kubectl apply -f infrastructure/lakehouse/silver-materializer-cronjob.yaml
 kubectl apply -f infrastructure/lakehouse/gold-materializer-cronjob.yaml

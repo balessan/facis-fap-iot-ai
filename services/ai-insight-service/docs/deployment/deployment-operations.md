@@ -89,11 +89,7 @@ The file requires the following variables:
 | `AI_INSIGHT_LLM__MODEL` | LLM model identifier | `meta-llama/Llama-3.3-70B-Instruct`, `mistralai/Mistral-Small-24B-Instruct` |
 | `AI_INSIGHT_TRINO__HOST` | Trino coordinator hostname | `trino-coordinator.stackable.svc.cluster.local` |
 | `AI_INSIGHT_TRINO__PORT` | Trino coordinator port | `8443` |
-| `AI_INSIGHT_TRINO__OIDC_TOKEN_URL` | Keycloak token endpoint | `https://keycloak.example.com/realms/facis/protocol/openid-connect/token` |
-| `AI_INSIGHT_TRINO__OIDC_CLIENT_ID` | Keycloak OIDC client ID | `ai-insight-service` |
-| `AI_INSIGHT_TRINO__OIDC_CLIENT_SECRET` | Keycloak OIDC client secret | Secret from Keycloak console |
-| `AI_INSIGHT_TRINO__OIDC_USERNAME` | OIDC password-flow test user | `testuser@facis.local` |
-| `AI_INSIGHT_TRINO__OIDC_PASSWORD` | OIDC password-flow test password | Test user password |
+| `FACIS_SERVICE_*` | The service's own login to Trino, no password (`services/service-identity/README.md`) | see the README |
 | `AI_INSIGHT_CACHE__REDIS_URL` | Redis connection (optional) | `redis://redis-master:6379/0` |
 
 ### 3.2 Kubernetes Secrets
@@ -298,7 +294,6 @@ trino:
   port: "8443"
   httpScheme: https
   verify: /app/certs/trino-ca.crt
-  user: trino
   catalog: hive
   targetSchema: gold
   tableNetGridHourly: net_grid_hourly

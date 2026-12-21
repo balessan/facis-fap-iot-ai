@@ -37,6 +37,11 @@ spec:
             pathType: Exact
             backend: { service: { name: {{ $full }}-login, port: { name: http } } }
           {{- end }}
+          {{- if .Values.serviceLogin.enabled }}
+          - path: /guard/service/token
+            pathType: Exact
+            backend: { service: { name: {{ $full }}-login, port: { name: http } } }
+          {{- end }}
           - path: /guard/login/status
             pathType: Exact
             backend: { service: { name: {{ $full }}-login, port: { name: http } } }

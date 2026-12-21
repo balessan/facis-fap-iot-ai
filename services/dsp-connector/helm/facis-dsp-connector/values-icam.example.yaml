@@ -16,6 +16,14 @@
 
 dsp:
   renderSecret: false
+  # the connector's own login to the lakehouse (services/service-identity/README.md)
+  serviceIdentity:
+    tokenUrl: https://guard.example.org/guard/service/token
+    credentialSecret: facis-service-dsp-connector
+    openbao:
+      address: https://openbao.example.org:8200
+      role: dsp-connector
+      key: transit/dsp-connector
 
 dedicatedOrce:
   renderAdminSecret: false
@@ -25,7 +33,7 @@ externalSecrets:
   secretStoreRef:
     kind: ClusterSecretStore
     name: openbao
-  # properties: DSP_HMAC_SECRET, DSP_ADMIN_TOKEN, DSP_TRINO_PASSWORD, and
+  # properties: DSP_HMAC_SECRET, DSP_ADMIN_TOKEN, and
   # DSP_PG_PASSWORD, DSP_PG_URI when dsp.pg.enabled (chart README)
   dspSecrets:
     remoteKey: facis/dsp-connector/secrets

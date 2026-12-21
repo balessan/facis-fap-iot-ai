@@ -12,14 +12,14 @@ import argparse
 import sys
 
 import materialize_silver as m
-from setup_lakehouse import AuthRefreshingSession, execute, resolve_credentials
+from setup_lakehouse import AuthRefreshingSession, execute, resolve_connection
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--env-file", default=None)
 ap.add_argument("--catalog", default=None)
 ap.add_argument("--s3-bucket", default=None)
-user, password, secret, keycloak, host, port, cat, _ = resolve_credentials(ap.parse_args())
-conn = AuthRefreshingSession(host, port, cat, keycloak, user, password, secret)
+host, port, cat, _ = resolve_connection(ap.parse_args())
+conn = AuthRefreshingSession(host, port, cat)
 
 BRONZE, SILVER = f'"{cat}".bronze.zz_t', f'"{cat}".silver.zz_t'
 OLD = "current_timestamp - INTERVAL '5' DAY"

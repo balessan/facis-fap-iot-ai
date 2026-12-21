@@ -19,8 +19,7 @@
 #          --from-file=materialize_silver.py=infrastructure/lakehouse/materialize_silver.py \
 #          --from-file=materialize_gold.py=infrastructure/lakehouse/materialize_gold.py \
 #          -n stackable
-#   2. Credentials secret facis-lakehouse-credentials (already created for the
-#      materializers).
+#   2. The jobs' identity (see silver-materializer-cronjob.yaml): no password.
 #
 #   3. Catalog properties on the Stackable TrinoCatalog CR (see README.md,
 #      "Required catalog settings"); the job fails without them.
@@ -50,6 +49,8 @@ spec:
             app: facis-lakehouse-maintenance
         spec:
           restartPolicy: Never
+          serviceAccountName: facis-lakehouse-jobs
+          automountServiceAccountToken: false
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
@@ -76,10 +77,19 @@ spec:
             args:
             - |
               export PYTHONPATH=/deps:/scripts
-              python /scripts/maintain_lakehouse.py --env-file /config/.env
+              python /scripts/maintain_lakehouse.py
+            envFrom:
+            - configMapRef:
+                name: facis-lakehouse-service-identity
             env:
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
+            - name: FACIS_SERVICE_CREDENTIAL_FILE
+              value: /etc/facis-service/credential
+            - name: FACIS_SERVICE_K8S_TOKEN_FILE
+              value: /var/run/facis-service/token
+            - name: FACIS_TRINO_CA_FILE
+              value: /etc/trino-ca/ca.crt
             resources:
               requests:
                 cpu: 200m
@@ -99,8 +109,14 @@ spec:
             - name: scripts
               mountPath: /scripts
               readOnly: true
-            - name: credentials
-              mountPath: /config
+            - name: service-credential
+              mountPath: /etc/facis-service
+              readOnly: true
+            - name: service-identity
+              mountPath: /var/run/facis-service
+              readOnly: true
+            - name: trino-ca
+              mountPath: /etc/trino-ca
               readOnly: true
             - name: tmp
               mountPath: /tmp
@@ -113,6 +129,18 @@ spec:
           - name: scripts
             configMap:
               name: facis-maintenance-scripts
-          - name: credentials
+          # the job's FapServiceCredential, and the pod's own identity for OpenBao only
+          - name: service-credential
             secret:
-              secretName: facis-lakehouse-credentials
+              secretName: facis-service-lakehouse-jobs-org-a
+          - name: service-identity
+            projected:
+              defaultMode: 0440
+              sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: openbao
+                  expirationSeconds: 600
+          - name: trino-ca
+            configMap:
+              name: facis-trino-ca

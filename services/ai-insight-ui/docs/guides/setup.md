@@ -90,11 +90,8 @@ Configure these environment variables in ORCE's Docker container or system envir
 
 ```bash
 export AI_INSIGHT_BASE_URL="http://ai-insight-service:8080"
-export FACIS_KEYCLOAK_URL="https://identity.facis.cloud/realms/facis/protocol/openid-connect/token"
-export FACIS_OIDC_CLIENT_ID="trino"
-export FACIS_OIDC_CLIENT_SECRET="<secret>"
-export FACIS_TRINO_USER="admin"
-export FACIS_TRINO_PASSWORD="<password>"
+# The service's own login to Trino, no password: set the FACIS_SERVICE_* variables
+# (services/service-identity/README.md)
 export FACIS_TRINO_HOST="212.132.83.150"
 export FACIS_TRINO_PORT="8443"
 export FACIS_OPENAI_API_KEY="sk-..."

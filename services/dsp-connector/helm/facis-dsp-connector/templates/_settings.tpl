@@ -33,8 +33,17 @@ DSP_IAM_DID_CACHE_TTL_SECONDS: {{ .Values.dsp.iam.didCacheTtlSeconds | quote }}
 DSP_IAM_CATALOGUE: {{ .Values.dsp.iam.catalogueMode | quote }}
 DSP_TRINO_URL: {{ .Values.dsp.trino.url | quote }}
 DSP_TRINO_CATALOG: {{ .Values.dsp.trino.catalog | quote }}
-DSP_TRINO_USER: {{ .Values.dsp.trino.user | quote }}
 DSP_TRINO_TIMEOUT_SECONDS: {{ .Values.dsp.trino.timeoutSeconds | quote }}
 DSP_INGEST_TOPIC: {{ .Values.dsp.ingestTopic | quote }}
 SFTP_KAFKA_BROKERS: {{ .Values.dsp.kafkaBrokers | quote }}
+{{- with .Values.dsp.serviceIdentity }}
+FACIS_SERVICE_TOKEN_URL: {{ required "dsp.serviceIdentity.tokenUrl is required (the guard's /guard/service/token)" .tokenUrl | quote }}
+FACIS_SERVICE_AUDIENCE: {{ .audience | quote }}
+FACIS_SERVICE_BAO_ADDR: {{ required "dsp.serviceIdentity.openbao.address is required" .openbao.address | quote }}
+FACIS_SERVICE_BAO_AUTH: {{ .openbao.authMount | quote }}
+FACIS_SERVICE_BAO_ROLE: {{ required "dsp.serviceIdentity.openbao.role is required" .openbao.role | quote }}
+FACIS_SERVICE_KEY: {{ required "dsp.serviceIdentity.openbao.key is required (<transit mount>/<key>)" .openbao.key | quote }}
+FACIS_SERVICE_CREDENTIAL_FILE: /etc/facis-service/credential
+FACIS_SERVICE_K8S_TOKEN_FILE: /var/run/facis-service/token
+{{- end }}
 {{- end }}

@@ -50,6 +50,17 @@ data:
   GUARD_LOCKOUT_MAX_FAILURES: {{ $lp.lockout.maxFailures | quote }}
   GUARD_LOCKOUT_WINDOW_SECONDS: {{ $lp.lockout.windowSeconds | quote }}
   GUARD_LOCKOUT_SECONDS: {{ $lp.lockout.seconds | quote }}
+  {{- with .Values.serviceLogin }}
+  {{- if .enabled }}
+  {{- if not .vcts }}{{ fail "serviceLogin.vcts is required (the FapServiceCredential type of each trusted issuer)" }}{{ end }}
+  GUARD_SERVICE_VCTS: {{ join "," .vcts | quote }}
+  GUARD_SERVICE_AUDIENCES: {{ join "," .audiences | quote }}
+  GUARD_SERVICE_CLIENT_ID: {{ .clientId | quote }}
+  GUARD_SERVICE_TOKEN_URL: {{ printf "%s/guard/service/token" (include "facis-guard.publicUrl" $) | quote }}
+  GUARD_SERVICE_POLICY_URL: {{ include "facis-guard.policyUrl" $ | replace "/facis/login/allow" "/facis/service/allow" | quote }}
+  GUARD_HYDRA_PUBLIC_URL: {{ printf "http://%s-hydra-public:4444" $full | quote }}
+  {{- end }}
+  {{- end }}
   GUARD_TRUSTED_PROXY_HOPS: {{ $lp.trustedProxyHops | quote }}
 ---
 apiVersion: apps/v1
@@ -81,7 +92,7 @@ spec:
         checksum/env: {{ toJson $lp | sha256sum | trunc 16 }}
         # the env ConfigMap also takes the client list, the policy URL and the dev
         # switch from outside loginProvider: a change there must restart the pod too
-        checksum/env-shared: {{ list (include "facis-guard.clientIds" .) (include "facis-guard.policyUrl" .) (toJson .Values.dev) | toJson | sha256sum | trunc 16 }}
+        checksum/env-shared: {{ list (include "facis-guard.clientIds" .) (include "facis-guard.policyUrl" .) (toJson .Values.dev) (toJson .Values.serviceLogin) | toJson | sha256sum | trunc 16 }}
     spec:
       automountServiceAccountToken: false
       securityContext:

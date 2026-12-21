@@ -14,7 +14,12 @@ const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runNode } = require('../harness/run-node.js');
+const harness = require('../harness/run-node.js');
+
+// The token node in front (dsp-data-service-token) has its own tests: service-token.spec.js.
+const AUTH = { access_token: 'service-token', user: 'did:web:org-a.example:services:dsp-connector' };
+const runNode = (flow, id, opts) => harness.runNode(flow, id, id === 'dsp-data-trino-fn'
+    ? Object.assign({}, opts, { msg: Object.assign({ trinoAuth: AUTH }, opts.msg) }) : opts);
 
 const DATA_FLOW = '../flows/facis-dsp-data.json';
 
@@ -91,7 +96,7 @@ test('trino: single-page result is returned as {assetId, schema, table, columns,
     const port = server.address().port;
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + port, DSP_TRINO_USER: 'admin', DSP_TRINO_PASSWORD: 'x', DSP_TRINO_CATALOG: 'fap-iotai-stackable', OCM_ENFORCEMENT_OPTIONAL: 'true' },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + port, DSP_TRINO_CATALOG: 'fap-iotai-stackable', OCM_ENFORCEMENT_OPTIONAL: 'true' },
             msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour' }) }
         });
         const out = r.sent[0];
@@ -851,4 +856,23 @@ test('gateway: malformed columns header -> 502 invalid_gateway_columns, Trino ne
     } finally {
         server.close();
     }
+});
+
+test('trino: the query carries the service token, and without one Trino is never called', async () => {
+    const seen = [];
+    const server = http.createServer((req, res) => { seen.push(req.headers); res.end(JSON.stringify({ columns: [{ name: 'hour' }], data: [] })); });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const run = (trinoAuth) => runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_ENFORCEMENT_OPTIONAL: 'true' },
+            msg: { trinoAuth, _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: null }) }
+        });
+        await run(AUTH);
+        assert.equal(seen[0].authorization, 'Bearer service-token');
+        assert.equal(seen[0]['x-trino-user'], AUTH.user);
+        const r = await run(undefined);
+        assert.equal(seen.length, 1);
+        assert.match(JSON.stringify([r.result, r.sent]), /data_source_unavailable/);
+        assert.match(JSON.stringify([r.result, r.sent]), /503/);
+    } finally { server.close(); }
 });

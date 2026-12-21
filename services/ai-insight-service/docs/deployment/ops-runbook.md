@@ -247,7 +247,6 @@ helm install facis-ai-insight ./facis-ai-insight -n facis -f values-cluster.yaml
 | `trino.port` | string | `8443` | Trino coordinator port |
 | `trino.httpScheme` | string | `https` | `http` or `https` |
 | `trino.verify` | string | `/app/certs/trino-ca.crt` | CA certificate path or boolean |
-| `trino.user` | string | `trino` | Trino session user |
 | `trino.catalog` | string | `hive` | Trino catalog name |
 | `trino.targetSchema` | string | `gold` | Target schema for insight queries |
 | `trino.tableNetGridHourly` | string | `net_grid_hourly` | Net-grid base table |

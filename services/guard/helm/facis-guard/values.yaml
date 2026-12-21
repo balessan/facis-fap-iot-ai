@@ -146,6 +146,19 @@ clients: []
 #    # facis-nifi of existingSecrets.clients
 #    confidential: true
 
+# -- Service login (FR-IAM-008): services of the participants (connectors, AI Insight,
+#    lakehouse jobs) exchange a presentation of their FapServiceCredential for a token at
+#    <publicUrl>/guard/service/token, without password or client secret. Each service
+#    must also be registered in the policy data (facis.login_config.services).
+serviceLogin:
+  enabled: false
+  # -- Accepted credential types: the vct of FapServiceCredential of each trusted issuer.
+  vcts: []
+  # -- Data services a token can be made for (the aud claim they check).
+  audiences: [facis-lakehouse]
+  # -- The guard's own public client for these tokens; not usable from a browser.
+  clientId: facis-service
+
 clientRegistration:
   # Image with curl and jq: the ORCE image, as in the DSP connector chart. The Job
   # holds the clients' secrets. Pinned by digest: a tag can be overwritten.

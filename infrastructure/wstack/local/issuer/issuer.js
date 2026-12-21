@@ -64,9 +64,13 @@ for (const [role, label] of Object.entries(ROLES)) {
 TYPES.FapIotAiRoleCredential = { vct: 'FapIotAiRoleCredential', title: 'IoT & AI role credential (several roles)', claims: PERSON };
 TYPES.FacisParticipantCredential = { vct: 'FacisParticipantCredential', title: 'FACIS participant credential',
     claims: { legalName: 'Legal name', participantRoles: 'Participant roles' } };
+// a machine client of an organisation (FR-IAM-008): its holder key is the service's own
+TYPES.FapServiceCredential = { vct: 'FapServiceCredential', title: 'IoT & AI service credential',
+    claims: { org_did: 'Organisation', serviceType: 'Service type', serviceName: 'Service', roles: 'Roles', purposes: 'Purposes' } };
 const vctOf = (id) => ORIGIN + '/api/schema/' + TYPES[id].vct;
 // the type metadata names the type, not one of its configurations
-const TYPE_NAMES = { FapIotAiRoleCredential: 'IoT & AI role credential', FacisParticipantCredential: 'FACIS participant credential' };
+const TYPE_NAMES = { FapIotAiRoleCredential: 'IoT & AI role credential', FacisParticipantCredential: 'FACIS participant credential',
+    FapServiceCredential: 'IoT & AI service credential' };
 const typeForRoles = (roles) => {
     if (!Array.isArray(roles) || roles.length === 0 || !roles.every((r) => Object.prototype.hasOwnProperty.call(ROLES, r))) return null;
     return roles.length === 1 ? pascal(roles[0]) + 'RoleCredential' : 'FapIotAiRoleCredential';
