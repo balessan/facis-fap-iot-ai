@@ -52,6 +52,8 @@ const topicOf = (tenant) => 'facis.local.issuer.' + tenant;
 const TOPIC = topicOf(TENANT);
 let API_TOKEN;
 try { API_TOKEN = apiToken(process.env); } catch (e) { console.error(e.message); process.exit(2); }
+// it is one token of the NATS subject: a *, > or . would change the subscription
+if (!/^[A-Za-z0-9_-]+$/.test(TENANT)) { console.error('TENANT must be letters, digits, - and _ only'); process.exit(2); }
 if (!/^https:\/\/[^/]+$/.test(ORIGIN)) { console.error('ORIGIN must be https://<tenant host>'); process.exit(2); }
 
 const ROLES = { administrator: 'Administrator', data_engineer: 'Data engineer', data_scientist: 'Data scientist', data_analyst: 'Data analyst', operator: 'Operator' };
@@ -189,10 +191,10 @@ async function offer(id, claims) {
 // The claims made selectively disclosable (the signer's disclosureFrame): the ones a
 // verifier requests, so that a wallet that always discloses the requested claims can
 // present the credential (the PCM Cloud web wallet refuses an empty frame). Role
-// credentials: org_did and roles, which the guard's login requests. The other claims
-// stay plain, so every presentation still carries them: the guard reads purposes
-// without requesting it. Participant credentials: none.
-const SELECTIVE = ['org_did', 'roles'];
+// credentials: org_did and roles, which the guard's login requests, and the person's
+// name and email, which it does not: they stay in the wallet (NFR-ICAM-04). purposes
+// stays plain: the guard reads it without requesting it. Participant credentials: none.
+const SELECTIVE = ['name', 'email', 'org_did', 'roles'];
 function disclosureFrame(typeId, claims) {
     if (TYPES[typeId].claims !== PERSON) return undefined;
     const frame = SELECTIVE.filter((k) => claims[k] !== undefined);

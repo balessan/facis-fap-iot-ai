@@ -37,6 +37,9 @@ spec:
         # and so does a changed secret value, when this chart renders the Secret
         checksum/secret: {{ include (print $.Template.BasePath "/orce-secret.yaml") . | sha256sum }}
         {{- end }}
+        {{- if .Values.dedicatedOrce.renderAdminSecret }}
+        checksum/admin-secret: {{ include (print $.Template.BasePath "/orce-admin-secret.yaml") . | sha256sum }}
+        {{- end }}
     spec:
       serviceAccountName: {{ include "facis-dsp-connector.serviceAccountName" . }}
       securityContext:

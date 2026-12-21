@@ -27,7 +27,8 @@
 # (NiFi requests openid + email hardcoded). Behind an ingress NiFi sends the port
 # along (https://<nifi-host>:443/nifi-api/...), and the guard compares the whole
 # URI: register that form too. Allowed roles in the login policy
-# deployment data: administrator/operator.
+# deployment data: administrator; also operator, but only where the operator supports
+# authorization.standard (above) and authorizers.xml limits what an operator may do.
 #
 # Apply:
 #   kubectl apply -f infrastructure/stackable/guard-oidc-authenticationclass.yaml

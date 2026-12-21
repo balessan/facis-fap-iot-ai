@@ -128,7 +128,7 @@ clients: []
 #    redirectUris: [https://fap-iotai-superset.facis.cloud/oauth-authorized/facis-guard]
 #    postLogoutRedirectUris: [https://fap-iotai-superset.facis.cloud/login/]
 #    audience: [facis-superset]
-#    # Stackable/FAB requests openid + email
+#    # one string, scopes separated by spaces. Stackable/FAB requests openid + email
 #    scope: "openid email"
 #    # server-side application: confidential client, its secret is the key
 #    # facis-superset of existingSecrets.clients (client_secret_basic)

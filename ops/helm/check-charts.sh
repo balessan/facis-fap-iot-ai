@@ -268,6 +268,8 @@ render guard-scope "${guard[@]}" "${guard_secrets[@]}" --set existingSecrets.cli
   && { scopes="$(grep -o 'scope\\":\\"[a-z ]*' "${tmp}/guard-scope.yaml" | cut -d'"' -f3 | sort -u | paste -sd, -)"
        if [ "${scopes}" = "openid,openid email" ]; then ok "guard-scope: a client's own scope is registered"
        else fail "guard-scope: scopes '${scopes}', expected 'openid,openid email'"; fi; }
+refused guard-scope-list "scope must be one string" "${guard[@]}" "${guard_secrets[@]}" --set-json \
+  'clients=[{"clientId":"plain","scope":["openid","email"],"redirectUris":["https://a.example.org/"]}]'
 render guard-no-block "${guard[@]}" "${guard_secrets[@]}" "${no_block[@]}"
 lint   guard-store "${guard[@]}" "${guard_store[@]}"
 render guard-store "${guard[@]}" "${guard_store[@]}" \
@@ -318,6 +320,10 @@ dsp_store=("${store[@]}"
        --set externalSecrets.orceAdmin.remoteKey=dsp/orce-admin)
 lint   dsp-connector "${dsp_secrets[@]}"
 render dsp-connector "${dsp_secrets[@]}"
+# a pod reads its secrets at start: a changed admin token must change the pod template
+pod_sums() { helm template check "${root}/${path}" "${dsp_secrets[@]}" --set "dedicatedOrce.adminToken=$1" -s templates/orce-deployment.yaml | grep checksum/ ; }
+if [ "$(pod_sums one)" != "$(pod_sums two)" ]; then ok "dsp-connector: a changed admin token restarts the pod"
+else fail "dsp-connector: a changed admin token does not restart the pod"; fi
 render dsp-connector-no-block "${dsp_secrets[@]}" "${no_block[@]}"
 lint   dsp-connector-store "${dsp_store[@]}"
 render dsp-connector-store "${dsp_store[@]}" \
