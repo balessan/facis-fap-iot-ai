@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+# Trino's query log in the audit trail (TC-AUD-001). Trino 477 sends no query ID or
+# correlation ID to the policy engine, so a lakehouse decision cannot be tied to the request
+# that caused it from the decision alone. The coordinator's HTTP event listener (a plugin of
+# the Stackable image) posts one event per finished query to the log collector
+# (infrastructure/logging, intake on port 3500): user, tables and columns read, the outcome,
+# and the client's trace token. The AI Insight service and the DSP connector send the
+# request's correlation ID as X-Trino-Trace-Token, and the collector files the event as
+# `trino.query` under that correlation ID. The AI Insight UI's flows send it only when the
+# message carries one; its websocket requests don't yet, so their queries have none.
+#
+# Two files, in this order; replace <logging-namespace> first:
+#   kubectl apply -f infrastructure/stackable/trino-query-log.yaml
+#   kubectl patch trinocluster trino -n stackable --type=merge \
+#     --patch-file=infrastructure/stackable/trino-query-log-patch.yaml
+# The second is a merge patch: it replaces the coordinators' podOverrides lists
+# (containers, volumes) as a whole, so add any overrides the cluster already has
+# (kubectl get trinocluster trino -n stackable -o yaml). The coordinator restarts.
+# Before it: the log stack runs and its intake admits the coordinator pods
+# (infrastructure/logging/chart/values.yaml, intake.from).
+#
+# The event holds the SQL text and the user name, never a token (the collector also removes
+# anything shaped like one). Retention is that of the log stack (loki.retention).
+#
+# Rollback: remove event-listener.config-files from config.properties and the podOverrides.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: facis-trino-query-log
+  namespace: stackable
+data:
+  http-event-listener.properties: |
+    event-listener.name=http
+    http-event-listener.log-created=false
+    http-event-listener.log-completed=true
+    http-event-listener.connect-ingest-uri=http://facis-logs-collector.<logging-namespace>.svc.cluster.local:3500/loki/api/v1/raw
+    http-event-listener.connect-retry-count=2

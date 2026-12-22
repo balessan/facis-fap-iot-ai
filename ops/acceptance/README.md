@@ -1,5 +1,31 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-# IONOS Target-Cluster Acceptance Evidence Harness (NF-10)
+# Acceptance checks
+
+## BDD scenarios of the ICAM change request (QA-01)
+
+`bdd/features/*.feature` hold the acceptance criteria as scenarios, tagged with the requirement and test case
+they cover (`@FR-IAM-002`, `@TC-DCP-001`, `@gate`, `@should`). They test nothing live: each step reads the
+checks that the live acceptance tests recorded on a cluster, one JSON file per test, and passes only when every
+check it names was recorded and passed. A missing file or check is a failure. The live tests that write those
+files (one per test, with the checks it made) are not in this repository: they are the acceptance kit of the
+target cluster, handed over with the acceptance records.
+
+```bash
+pip install -r ops/acceptance/bdd/requirements.txt
+
+# against the results of a run (the folder that holds main.json, config.json, login.json, ...)
+ACCEPTANCE_RESULTS=/path/to/results python3 -m pytest ops/acceptance/bdd -q
+
+# one gate, one test case or one requirement (tags become markers, "-" becomes "_")
+ACCEPTANCE_RESULTS=/path/to/results python3 -m pytest ops/acceptance/bdd -q -m gate
+ACCEPTANCE_RESULTS=/path/to/results python3 -m pytest ops/acceptance/bdd -q -m TC_DCP_001
+```
+
+Without `ACCEPTANCE_RESULTS` every scenario is skipped, with that reason. CI runs them this way: it checks that
+the features parse and that every step has a definition, not a result. The results of a run are not kept in
+this repository; they go with the acceptance records, and `docs/icam/qa-report.md` summarises the last one.
+
+## Target-cluster evidence harness (NF-10)
 
 Scripted, repeatable capture of the operational acceptance evidence
 (QA tests #23–#25, TDR #2/#19, RFC Q-11) against the target cluster. Every

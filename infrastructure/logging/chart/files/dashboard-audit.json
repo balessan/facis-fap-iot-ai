@@ -97,12 +97,12 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Events without a correlation ID",
+      "title": "FAP events without a correlation ID",
       "gridPos": {
         "x": 16,
         "y": 0,
         "w": 8,
-        "h": 8
+        "h": 4
       },
       "datasource": {
         "type": "loki",
@@ -125,9 +125,46 @@
         {
           "refId": "A",
           "queryType": "instant",
-          "expr": "sum(count_over_time({job=\"facis-audit\", event=~\"$event\"} | correlationId=\"\" [$__range]))"
+          "expr": "sum(count_over_time({job=\"facis-audit\", event=~\"$event\", event!~\"sdjwt.verify|orce-flow-deploy\"} !~ `\"path\":\"facis/trino/` | correlationId=\"\" [$__range]))"
         }
-      ]
+      ],
+      "description": "Events of the FAP itself: 0 is expected. Not counted: the installation jobs, and the two components in the next panel."
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "No ID by design: W-Stack signature checks, Trino's policy questions",
+      "gridPos": {
+        "x": 16,
+        "y": 4,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "instant",
+          "expr": "sum(count_over_time({job=\"facis-audit\", event=~\"sdjwt.verify|opa.decision\"} |~ `\"path\":\"facis/trino/|sdjwt.verify` | correlationId=\"\" [$__range]))"
+        }
+      ],
+      "description": "The W-Stack signature service logs no ID, and Trino sends none to the policy engine (several questions per query)."
     },
     {
       "id": 3,

@@ -50,7 +50,7 @@ loki.source.api "intake" {
 loki.process "audit" {
   // everything that is not an audit event stays out
   stage.match {
-    selector = "{namespace=~\".+\"} !~ \"\\\"event\\\": ?\\\"|\\\"msg\\\":\\\"Decision Log\\\"\""
+    selector = "{namespace=~\".+\"} !~ \"\\\"event\\\": ?\\\"|\\\"msg\\\":\\\"Decision Log\\\"|\\\"queryId\\\":\""
     action   = "drop"
   }
   // a token must never be in an event; if one is, it is not stored.
@@ -69,15 +69,18 @@ loki.process "audit" {
       msg           = "msg",
       policyCid     = "input.correlation_id",
       gatewayCid    = "input.request.headers.\"x-correlation-id\"",
+      // Trino's query log (http-event-listener): the client's correlation ID is its trace token
+      queryId       = "metadata.queryId",
+      traceToken    = "context.traceToken",
     }
   }
   stage.template {
     source   = "event"
-    template = "{{ `{{ if eq (printf \"%v\" .msg) \"Decision Log\" }}opa.decision{{ else }}{{ .Value }}{{ end }}` }}"
+    template = "{{ `{{ if eq (printf \"%v\" .msg) \"Decision Log\" }}opa.decision{{ else if .queryId }}trino.query{{ else }}{{ .Value }}{{ end }}` }}"
   }
   stage.template {
     source   = "correlationId"
-    template = "{{ `{{ if .Value }}{{ .Value }}{{ else if .policyCid }}{{ .policyCid }}{{ else if .gatewayCid }}{{ .gatewayCid }}{{ end }}` }}"
+    template = "{{ `{{ if .Value }}{{ .Value }}{{ else if .policyCid }}{{ .policyCid }}{{ else if .gatewayCid }}{{ .gatewayCid }}{{ else if .traceToken }}{{ .traceToken }}{{ end }}` }}"
   }
   // an event name, not free text: it becomes a label
   stage.drop {
@@ -85,6 +88,28 @@ loki.process "audit" {
     expression = "(?s)^([^a-z].*|.*[^A-Za-z0-9_.-].*|.{64,}|)$"
   }
   stage.labels { values = { event = "" } }
+  // Trino's query event holds the plan and per-operator statistics (often over Loki's 256 KB per
+  // entry): keep what the audit needs, who, what was read, the outcome, the times
+  stage.match {
+    selector = "{event=\"trino.query\"}"
+    stage.json {
+      source      = "json"
+      expressions = {
+        tUser      = "context.user",
+        tPrincipal = "context.principal",
+        tSource    = "context.source",
+        tState     = "metadata.queryState",
+        tInputs    = "ioMetadata.inputs",
+        tError     = "failureInfo.errorCode.name",
+        tCreated   = "createTime",
+        tEnded     = "endTime",
+      }
+    }
+    stage.template {
+      source   = "json"
+      template = "{{ `{\"event\":\"trino.query\",\"queryId\":{{ toJson .queryId }},\"correlationId\":{{ toJson .traceToken }},\"user\":{{ toJson .tUser }},\"principal\":{{ toJson .tPrincipal }},\"source\":{{ toJson .tSource }},\"state\":{{ toJson .tState }},\"error\":{{ toJson .tError }},\"created\":{{ toJson .tCreated }},\"ended\":{{ toJson .tEnded }},\"inputs\":{{ if .tInputs }}{{ .tInputs }}{{ else }}[]{{ end }}}` }}"
+    }
+  }
   // an identifier, not free text
   stage.template {
     source   = "correlationId"

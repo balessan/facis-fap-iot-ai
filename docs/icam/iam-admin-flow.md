@@ -104,6 +104,7 @@ directly and are unaffected.
 | Variable | Meaning |
 |---|---|
 | `DSP_ADMIN_TOKEN` | admin bearer token; empty refuses every call (from PR #31) |
+| `IAM_ISSUER_TOKEN` | bearer token for the issuing API, when it asks for one |
 | `IAM_ISSUER_URL` | base of the issuing API; locally the test issuer's `POST /offers` (`infrastructure/wstack/local/issuer/issuer.js`, PR #29) |
 | `IAM_STATUS_URL` | base of the issuer's status list service |
 | `DSP_ROLE_ISSUER` | did:web of the role credential issuer (this organisation's own issuer); the `statusListUri` host of the revoke call must match it; empty fails closed |

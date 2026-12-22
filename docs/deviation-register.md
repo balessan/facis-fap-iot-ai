@@ -20,6 +20,13 @@ reviewable in one place rather than being rediscovered from the code.
 - [D-6 — Shared ORCE runtime updates via Recreate, not zero-downtime rolling (NF-10 / test 25)](#d-6--shared-orce-runtime-updates-via-recreate-not-zero-downtime-rolling-nf-10--test-25)
 - [D-7 — FR-AI-001 AI-retrieval p95 threshold below the Trino-Iceberg query floor (NF-9)](#d-7--fr-ai-001-ai-retrieval-p95-threshold-below-the-trino-iceberg-query-floor-nf-9)
 - [D-8 — DSP identity with SD-JWT VC credentials accepted by the connector](#d-8--dsp-identity-with-sd-jwt-vc-credentials-accepted-by-the-connector)
+- [D-9 — OCM W-Stack and PCM Cloud installed with Helm, not with the ESB (CR01 A1)](#d-9--ocm-w-stack-and-pcm-cloud-installed-with-helm-not-with-the-esb-cr01-a1)
+- [D-10 — The guard instead of a Keycloak OID4VP identity provider (CR01 A2)](#d-10--the-guard-instead-of-a-keycloak-oid4vp-identity-provider-cr01-a2)
+- [D-11 — Wallets for validation other than the PCM mobile app (CR01 A4)](#d-11--wallets-for-validation-other-than-the-pcm-mobile-app-cr01-a4)
+- [D-12 — Row-based filtering for the lakehouse (CR01 B1)](#d-12--row-based-filtering-for-the-lakehouse-cr01-b1)
+- [D-13 — Administrators issue and revoke role credentials (CR01 B2)](#d-13--administrators-issue-and-revoke-role-credentials-cr01-b2)
+- [D-14 — Machine identity (CR01 B3)](#d-14--machine-identity-cr01-b3)
+- [Tracked to closure (CR01)](#tracked-to-closure-cr01)
 - [Resolved — no deviation required](#resolved--no-deviation-required)
 
 ## D-1 — Data Sink realized as a composite tier (NF-4 / Q-03)
@@ -305,9 +312,111 @@ or a narrower server-side projection (not `SELECT *`) — a defined perf follow-
 organisations, so a federation operator can't act in a participant's wallet.
 
 **Residual risk & mitigation**: an issuer that offers `jwt_vc_json` only can't serve this connector; the
-schemas publish an SD-JWT VC configuration next to each `jwt_vc_json` one.
+schemas publish an SD-JWT VC configuration next to each `jwt_vc_json` one. The issuer metadata publishes no
+`ldp_vc` configuration; the JSON-LD context and the JSON Schemas of FR-IAM-004 are still delivered as schema
+artefacts in `schemas/credentials/`.
 
-**Approval status**: `Pending — architecture owners`.
+**Approval status**: `Approved by FACIS, 22 Dec 2026 (CR01 item A3: no ldp_vc in the issuer metadata)`.
+
+## D-9 — OCM W-Stack and PCM Cloud installed with Helm, not with the ESB (CR01 A1)
+
+**Requirement**: the change request installs OCM W-Stack and PCM Cloud "via ESB ICAM Builder" (FR-IAM-001,
+TC-ORC-001).
+
+**Realization**: Helm releases from `eclipse-xfsc/deployment` at `01f9e93`, the images pinned by digest in
+`infrastructure/wstack/wstack-images.cluster.lock.tsv`: OCM W-Stack with the credential verification service
+1.4.2, the status list service 1.6.0, the issuance service 1.9.2 and the signer 2.3.9; PCM Cloud's account
+service 1.0.19-alpha and web UI 1.0.31-alpha, on the existing Keycloak. Running the installation twice changes
+nothing (70 objects and 33 pods compared on IONOS, 22 Dec 2026).
+
+**Justification**: the public ESB node OCM-WStack 12.6.4 installs the verification service 1.2.2-alpha, which has
+no DCQL (OID4VP 1.0) support, and its PCM node names image tags that are not in the registry.
+
+**Residual risk & mitigation**: the installation is not the ESB one. The Helm values and the digest lock are in
+the repository, so the ESB can take them over when it ships these versions.
+
+**Approval status**: `Approved by FACIS for the development phase, 22 Dec 2026`.
+
+## D-10 — The guard instead of a Keycloak OID4VP identity provider (CR01 A2)
+
+**Requirement**: FR-IAM-006, a Keycloak identity provider that brokers an OID4VP login against the W-Stack.
+
+**Realization**: the guard (`services/guard`) verifies the wallet presentation (DCQL, key binding, issuer, status
+list, policy) and is Keycloak's only login; Keycloak issues the tokens and maps the credential's claims to roles.
+
+**Justification**: no XFSC component turns a verified presentation into an OIDC login.
+
+**Residual risk & mitigation**: one more component on the login path; it fails closed and has its own tests and
+negative cases. Open items: T-4 and T-5 below.
+
+**Approval status**: `Approved by FACIS, 22 Dec 2026`.
+
+## D-11 — Wallets for validation other than the PCM mobile app (CR01 A4)
+
+**Requirement**: TC-PCM-001, the PCM Cloud web wallet and the paired smartphone wallet.
+
+**Realization**: PCM Cloud's web wallet (account service 1.0.19-alpha, web UI 1.0.31-alpha), Paradym 1.24.0 on
+iOS, walt.id 1.3.0 and the acceptance kit's scripted wallet. The PCM mobile app was not used.
+
+**Justification**: agreed with FACIS on 14 Dec 2026.
+
+**Residual risk & mitigation**: the PCM Cloud half of TC-PCM-001 still applies. Of the three PCM Cloud blockers
+found on 8 Dec 2026, the issuer routes are fixed in `deployment` (`9867a07`); the request object's media type and
+the verifier profile are still set up by the installation, not by PCM Cloud.
+
+**Approval status**: `Approved by FACIS, 22 Dec 2026`.
+
+## D-12 — Row-based filtering for the lakehouse (CR01 B1)
+
+**Requirement**: FR-IAM-009, one policy bundle for Trino (table, column, row), APISIX routes, Kafka ACL
+provisioning and AI purpose constraints.
+
+**Realization**: rows and columns per role and contract (`infrastructure/opa/bundle/lakehouse`, `contract`);
+APISIX routes (`apisix`, signed decision headers checked by the data plane); AI purpose, size and rate
+(`ai_insight`). Kafka ACL provisioning is not bound to the organisation: D-4.
+
+**Approval status**: `Approved by FACIS, 22 Dec 2026`. Open item: T-1.
+
+## D-13 — Administrators issue and revoke role credentials (CR01 B2)
+
+**Requirement**: FR-IAM-005, issuance, reissue and revocation of role credentials, denial within five minutes.
+
+**Realization**: `services/credential-admin` (#41) and the connector's `iam.admin` flow (#34), merged on
+17 Dec 2026. A pull link lives five minutes (`dsp.defaultTtlSeconds`, 300 s). Kafka access is not bounded by it:
+it lasts until the transfer is terminated (D-4).
+
+**Approval status**: `Approved by FACIS, 22 Dec 2026`. Open item: T-6.
+
+## D-14 — Machine identity (CR01 B3)
+
+**Requirement**: FR-IAM-008, services authenticate with a FapServiceCredential, without static secrets.
+
+**Realization, in this repository**: the DSP connectors, the AI Insight service and UI flows and the lakehouse jobs
+(silver and gold materializers, maintenance) exchange their FapServiceCredential at the guard for a five-minute
+token; the key stays in OpenBao. No Trino password or client secret is left in them.
+
+**Not yet**: NiFi and Superset (a login proxy exists in `services/service-identity`, its manifests do not), Spark,
+and the NiFi setup scripts run by hand. Trino keeps its password login for a client outside the FAP until that
+client moves. The CI secret scan covers Git only, not runtime credentials.
+
+**Approval status**: `Approved by FACIS for AI Processing, 22 Dec 2026`. Open item: T-7.
+
+## Tracked to closure (CR01)
+
+Items FACIS asked to track, 22 Dec 2026. Each approval above depends on the acceptance tests being run on IONOS.
+"IONOS" is the FACIS integration cluster; "main" is this repository.
+
+| Id | Item | Status | Owner | Target |
+|---|---|---|---|---|
+| T-1 | **Priority.** `GET /dsp/transfers/:id` and `GET /dsp/catalog/datasets/:id` answer without a presentation (NEG-DSP-016, NEG-DSP-017) | Fixed on IONOS (401 without a presentation); on main with #64 | Sylvain Le Bon | 29 Dec 2026 |
+| T-2 | **Priority.** Databases and the secret store reachable from any pod (NEG-NET-003) | Fixed on IONOS (Postgres, Cassandra, OpenBao, Redis); on main with #64 | Sylvain Le Bon | 29 Dec 2026 |
+| T-3 | The W-Stack's verifier accepted a revoked credential: status list bit order (NEG-WSTACK-001) | The guard and the connectors check revocation themselves. Fixed upstream in the status list service 1.6.0 (17 Dec 2026), which IONOS runs; to be confirmed by a retest of the verifier | Luis Fortes | 29 Dec 2026 |
+| T-4 | The key-binding JWT's issue time is not checked (NEG-GUARD-008, NEG-GUARD-009) | Fixed in #64 | Sylvain Le Bon | 29 Dec 2026 |
+| T-5 | A credential's purpose is not checked at login (NEG-GUARD-038, FR-IAM-006) | Fixed in #64 | Sylvain Le Bon | 29 Dec 2026 |
+| T-6 | Data access already granted outlives a revocation (pull links of one hour) | 300 s on IONOS since 22 Dec 2026; on main with #68. Kafka: D-4 | Benoit Alessandroni | 23 Dec 2026 |
+| T-7 | Machine identity for NiFi, Superset, Spark and the connectors' and materializer's remaining paths; Trino's password login | Connectors, AI Insight and lakehouse jobs in #66 (on IONOS since 21 Dec 2026); NiFi and Superset by login proxy on IONOS, manifests to add; Spark not started | Benoit Alessandroni | 5 Jan 2027 |
+| T-8 | TLS 1.2 accepted on public hosts (NEG-EXPO-011) | Refused on every gateway and ingress host of IONOS since 22 Dec 2026; still accepted on Trino's public port | Benoit Alessandroni | 5 Jan 2027 |
+| T-9 | Service logins without Keycloak: a service's purposes are not checked against its registration | Not used on IONOS (Keycloak issues the tokens) | Benoit Alessandroni | 5 Jan 2027 |
 
 ## Resolved — no deviation required
 

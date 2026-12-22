@@ -201,6 +201,27 @@ jobs:
       - name: "License audit (NFR-ICAM-05: all deliverables Apache 2.0)"
         run: bash ops/license-check.sh
 
+  acceptance-scenarios:
+    # QA-01: the scenarios parse and have their steps. Without ACCEPTANCE_RESULTS (a recorded
+    # run on a cluster) every scenario is skipped: CI checks their form, not a result.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # a stuck test would run for 6 hours
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r ops/acceptance/bdd/requirements.txt
+
+      - name: BDD scenarios, without recorded results (skipped)
+        run: python3 -m pytest ops/acceptance/bdd -q -rs
+
   test-ai-insight-orce:
     runs-on: ubuntu-latest
     timeout-minutes: 10 # a stuck test would run for 6 hours

@@ -19,6 +19,9 @@ intake:
   from:
     - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: orce } }
       podSelector: { matchLabels: { app.kubernetes.io/name: facis-apisix } }
+    # Trino's query log (infrastructure/stackable/trino-query-log.yaml): the coordinator
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: stackable } }
+      podSelector: { matchLabels: { app.kubernetes.io/name: trino, app.kubernetes.io/component: coordinator } }
 
 loki:
   image:

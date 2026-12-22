@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+# Merge patch for the Stackable TrinoCluster: the coordinator reads the HTTP event
+# listener's settings from the ConfigMap of trino-query-log.yaml (apply that first).
+#   kubectl patch trinocluster trino -n stackable --type=merge --patch-file=infrastructure/stackable/trino-query-log-patch.yaml
+# It replaces the coordinators' podOverrides lists as a whole: see trino-query-log.yaml.
+spec:
+  coordinators:
+    configOverrides:
+      config.properties:
+        event-listener.config-files: /stackable/query-log/http-event-listener.properties
+    podOverrides:
+      spec:
+        containers:
+          - name: trino
+            volumeMounts:
+              - { name: facis-query-log, mountPath: /stackable/query-log, readOnly: true }
+        volumes:
+          - name: facis-query-log
+            configMap: { name: facis-trino-query-log }
