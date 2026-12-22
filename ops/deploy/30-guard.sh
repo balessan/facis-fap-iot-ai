@@ -162,7 +162,7 @@ loginProvider:
 policyEngine:
   replicas: 2   # Trino asks it for every query
   from:
-    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: orce } }
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ${ORCE_NAMESPACE:-orce} } }
     - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ${TRINO_NAMESPACE} } }
       podSelector: { matchLabels: { app.kubernetes.io/name: trino } }
 networkPolicy:
@@ -171,7 +171,7 @@ networkPolicy:
     - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ${KC_NAMESPACE} } }
       podSelector: { matchLabels: { app.kubernetes.io/name: keycloak } }
     # the shared ORCE (AI Insight) and the connectors read the guard's JWKS in-cluster
-    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: orce } }
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ${ORCE_NAMESPACE:-orce} } }
     # Trino checks the services' tokens with it (46-trino-login.sh)
     - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ${TRINO_NAMESPACE} } }
       podSelector: { matchLabels: { app.kubernetes.io/name: trino } }
@@ -180,7 +180,7 @@ ingress:
   className: nginx
   tlsSecretName: guard-tls
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-nginx
+    cert-manager.io/cluster-issuer: ${CERT_ISSUER:?set CERT_ISSUER in site.env}
 EOF
   ok "${OUT}/values.yaml"
 
@@ -188,7 +188,7 @@ EOF
   (cd "${FAP_DIR}" && bash services/guard/helm/facis-guard/sync-flows.sh >/dev/null)
   local sec=(--set-file "hydra.systemSecret=${hs}" --set-file "postgres.password=${pg}" --set-file "loginProvider.adminToken=${at}")
   local es=()
-  if [ "${APPLY}" = 1 ] && has_store "${NS}"; then
+  if chart_store "${NS}"; then
     # NFR-ICAM-01: the chart's own Secrets go to OpenBao (same values, rendered by the
     # chart), and the External Secrets Operator makes them (externalSecrets.*)
     step "secrets to OpenBao"

@@ -51,9 +51,11 @@ pod_cmdline() {
 
 check() {
   step "listener check"
-  local logs; logs="$(kubectl -n "$NS" logs "${STS}-0" -c "$(container_name)" --tail=2000 2>/dev/null || true)"
+  # the whole log since the pod started: the connection is logged once, at start
+  local logs; logs="$(kubectl -n "$NS" logs "${STS}-0" -c "$(container_name)" --tail=-1 2>/dev/null \
+    | grep -iE 'xfsc-nats|XfscNats|connected to NATS' || true)"
   if grep -qi 'xfsc-nats\|XfscNats' <<<"$logs"; then ok "provider xfsc-nats appears in the log"; else warn "provider xfsc-nats not seen in the log"; fi
-  if grep -q 'Successfully connected to NATS' <<<"$logs"; then ok "connected to NATS"; else die "no 'Successfully connected to NATS' in the log: see kubectl -n $NS logs ${STS}-0"; fi
+  if grep -qE 'Successfully connected to NATS|NATS event published' <<<"$logs"; then ok "connected to NATS"; else die "no 'Successfully connected to NATS' in the log: see kubectl -n $NS logs ${STS}-0"; fi
   if grep -qiE 'ProviderLoad|NoSuchMethodError|ClassNotFound' <<<"$logs"; then warn "class loading errors in the log: the 26.4 jar may not fit this Keycloak"; fi
   log "next: self-register a user on the wallet, then look for 'Publishing NATS event' here and 'identity committed tenant=\"${TENANT:-wstack}\"' in the account service log"
 }

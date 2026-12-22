@@ -46,31 +46,31 @@ callers:
     enabled: true
     to: [verifier]
     from:
-      namespace: guard
+      namespace: ${GUARD_NAMESPACE:-guard}
       podLabels: { app.kubernetes.io/name: facis-guard, app.kubernetes.io/component: login-provider }
   - name: dsp-connector
     enabled: true
     to: [signer, storage, retrieval, statusList]
     from:
-      namespace: orce
+      namespace: ${ORCE_NAMESPACE:-orce}
       podLabels: { app.kubernetes.io/name: facis-dsp-connector, app.kubernetes.io/component: dsp-orce }
   - name: dsp-connector-a-issuer
     enabled: true
     to: [issuerOrgA]
     from:
-      namespace: orce
+      namespace: ${ORCE_NAMESPACE:-orce}
       podLabels: { app.kubernetes.io/instance: facis-dsp-connector, app.kubernetes.io/component: dsp-orce }
   - name: dsp-connector-b-issuer
     enabled: true
     to: [issuerOrgB]
     from:
-      namespace: orce
+      namespace: ${ORCE_NAMESPACE:-orce}
       podLabels: { app.kubernetes.io/instance: facis-dsp-connector-b, app.kubernetes.io/component: dsp-orce }
   - name: credential-admin
     enabled: true
     to: [issuerOrgA, statusList]
     from:
-      namespace: credential-admin
+      namespace: ${CREDENTIAL_ADMIN_NAMESPACE:-credential-admin}
       podLabels: { app.kubernetes.io/name: facis-credential-admin }
   - name: pcm-account-service
     enabled: true
@@ -113,10 +113,10 @@ datastores:
       # a namespace's values to its store (lib.sh store_put)
       extraCallers:
         - namespace: security
-        - namespace: orce
-        - namespace: stackable
-        - namespace: guard
-        - namespace: credential-admin
+        - namespace: ${ORCE_NAMESPACE:-orce}
+        - namespace: ${TRINO_NAMESPACE}
+        - namespace: ${GUARD_NAMESPACE:-guard}
+        - namespace: ${CREDENTIAL_ADMIN_NAMESPACE:-credential-admin}
         - namespace: ${TENANT}
         - namespace: infrastructure
         - namespace: external-secrets

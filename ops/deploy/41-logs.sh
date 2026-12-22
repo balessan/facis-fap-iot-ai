@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # 41-logs.sh: the audit log stack (infrastructure/logging: Loki, Grafana, collector) in
-# namespace logging, at https://${LOGS_HOST} (the wildcard record and letsencrypt-nginx cover it).
+# namespace ${LOGS_NAMESPACE}, at https://${LOGS_HOST} (TLS by cert-manager, CERT_ISSUER).
 #   1. realm facis on the existing Keycloak: confidential client facis-logs with its role
 #      `viewer`, given to the test account qa-credential-admin. Only adds objects;
 #   2. the chart. Local account: admin, password in secrets/logs-grafana-admin-password.
@@ -13,13 +13,13 @@
 load_config
 require_context
 
-NS="${LOGGING_NAMESPACE:-logging}"
+NS="${LOGS_NAMESPACE:-logging}"
 LOGS_HOST="${LOGS_HOST:-logs.${ZONE}}"
 CHART="${FAP_DIR}/infrastructure/logging/chart"; need_file "${CHART}/Chart.yaml"
 OUT="${SITE}/out/logs"; install -d -m 700 "${OUT}"
 PW="${SITE}/secrets/kc-admin-password"; need_file "${PW}"
 AP="$(secret_file logs-grafana-admin-password)"; CS="$(secret_file logs-oidc-client-secret)"
-REALM=facis; CLIENT=facis-logs; VIEWER="${LOGS_VIEWER:-qa-credential-admin}"
+REALM="${STAFF_REALM:-facis}"; CLIENT=facis-logs; VIEWER="${LOGS_VIEWER:-qa-credential-admin}"
 
 step "realm ${REALM}: client ${CLIENT}, role viewer, account ${VIEWER}"
 if [ "${APPLY}" = 1 ]; then
@@ -63,7 +63,7 @@ grafana:
     clientId: ${CLIENT}
 ingress:
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-nginx
+    cert-manager.io/cluster-issuer: ${CERT_ISSUER:?set CERT_ISSUER in site.env}
 YAML
 ok "${OUT}/values.yaml"
 

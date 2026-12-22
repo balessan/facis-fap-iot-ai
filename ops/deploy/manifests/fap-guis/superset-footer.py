@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Wallet login through Keycloak (realm facis-wallet), the only login (42-fap-guis.sh): the roles come
 # from the credential at every login. The former button for realm facis, which has passwords, is gone.
 import hashlib
@@ -11,7 +12,7 @@ OAUTH_PROVIDERS = [{
         "client_id": os.environ["FACIS_GUARD_CLIENT_ID"],
         "client_secret": os.environ["FACIS_GUARD_CLIENT_SECRET"],
         "client_kwargs": {"scope": "openid email", "code_challenge_method": "S256"},
-        "server_metadata_url": "${KC_URL}/realms/facis-wallet/.well-known/openid-configuration",
+        "server_metadata_url": "${KC_URL}/realms/${WALLET_REALM}/.well-known/openid-configuration",
     },
 }]
 

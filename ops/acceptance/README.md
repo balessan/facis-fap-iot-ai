@@ -7,8 +7,8 @@
 they cover (`@FR-IAM-002`, `@TC-DCP-001`, `@gate`, `@should`). They test nothing live: each step reads the
 checks that the live acceptance tests recorded on a cluster, one JSON file per test, and passes only when every
 check it names was recorded and passed. A missing file or check is a failure. The live tests that write those
-files (one per test, with the checks it made) are not in this repository: they are the acceptance kit of the
-target cluster, handed over with the acceptance records.
+files (one per test, with the checks it made) are the verification steps of [`ops/deploy`](../deploy/README.md)
+(`50`–`61`); `ops/deploy/61-full-run.sh` runs them in order and ends with these scenarios.
 
 ```bash
 pip install -r ops/acceptance/bdd/requirements.txt

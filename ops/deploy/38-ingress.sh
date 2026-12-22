@@ -52,12 +52,8 @@ ok "$(jq -s length "${OUT}/fap.json") + $(jq -s length "${OUT}/dsp-b.json") Ingr
 
 step "apply"
 for f in fap dsp-b; do
-  if [ "${APPLY}" = 1 ] && [ "${DIFF:-0}" = 1 ]; then   # what a run would change
-    kubectl diff --server-side --force-conflicts --field-manager=facis-deploy -f "${OUT}/${f}.json" || true
-  else
-    run kubectl apply --server-side --field-manager=facis-deploy -f "${OUT}/${f}.json"
-  fi
+  run kubectl apply --server-side --field-manager=facis-deploy -f "${OUT}/${f}.json"   # DIFF=1: compared only
 done
-[ "${APPLY}" = 1 ] && [ "${DIFF:-0}" != 1 ] && kubectl -n "${NS}" get ingress \
+[ "${APPLY}" = 1 ] && kubectl -n "${NS}" get ingress \
   -o custom-columns=NAME:.metadata.name,HOSTS:.spec.rules[*].host,ADDRESS:.status.loadBalancer.ingress[0].ip
 true

@@ -89,6 +89,8 @@ stage_orce() {
   step "init steps from the connector chart (init-data, init-settings)"
   helm template x "${DSP_CHART}" --show-only templates/orce-deployment.yaml \
       --set dedicatedOrce.adminToken=x --set dsp.hmacSecret=x --set dsp.pg.password=x \
+      --set dsp.serviceIdentity.tokenUrl=x --set dsp.serviceIdentity.openbao.address=x --set dsp.serviceIdentity.openbao.role=x \
+      --set dsp.serviceIdentity.openbao.key=x --set dsp.serviceIdentity.credentialSecret=x \
     | kubectl create --dry-run=client -o json -f - \
     | jq --arg img "${IMAGE}" '[.spec.template.spec.initContainers[] | select(.name == "init-data" or .name == "init-settings") | .image = $img]' \
     > "${OUT}/init.json"
@@ -105,6 +107,13 @@ stage_orce() {
     | kubectl apply --server-side --force-conflicts --field-manager=facis-deploy -f - >/dev/null
 
   step "ORCE credential secret (Secret orce-secrets, key credential-secret)"
+  # ORCE encrypts its stored credentials with this value: an installation that has one keeps
+  # it. A new random value would make every stored credential unreadable.
+  if [ ! -s "${SITE}/secrets/orce-credential-secret" ] \
+      && kubectl -n "${NS}" get secret orce-secrets -o jsonpath='{.data.credential-secret}' 2>/dev/null | grep -q .; then
+    die "Secret ${NS}/orce-secrets has a credential-secret and ${SITE}/secrets/orce-credential-secret is missing. Keep the value:
+  ( umask 077; kubectl -n ${NS} get secret orce-secrets -o jsonpath='{.data.credential-secret}' | base64 -d > ${SITE}/secrets/orce-credential-secret )"
+  fi
   local cs; cs="$(secret_file orce-credential-secret)"
   [ "${APPLY}" = 1 ] && apply_secret "${NS}" orce-secrets "credential-secret=${cs}"
 
@@ -145,10 +154,10 @@ stage_orce() {
       | {apiVersion: "v1", kind: "List", items: .}' > "${OUT}/orce.json"
   grep -q '<[a-z ]*>' "${OUT}/orce.json" && die "${OUT}/orce.json: a <...> placeholder is left"
   ok "$(jq -r '[.items[] | .kind + "/" + .metadata.name] | join(" ")' "${OUT}/orce.json")"
-  if [ "${APPLY}" != 1 ]; then log "would apply ${OUT}/orce.json and the patches"; return; fi
-  if [ "${DIFF:-0}" = 1 ]; then
-    kubectl diff --server-side --force-conflicts --field-manager=facis-deploy -f "${OUT}/orce.json" || true; return
+  if [ "${DIFFING}" = 1 ]; then
+    run kubectl apply --server-side --force-conflicts --field-manager=facis-deploy -f "${OUT}/orce.json"; return
   fi
+  if [ "${APPLY}" != 1 ]; then log "would apply ${OUT}/orce.json and the patches"; return; fi
   kubectl apply --server-side --force-conflicts --field-manager=facis-deploy -f "${OUT}/orce.json"
 
   step "the repository's patches (infrastructure/orce)"

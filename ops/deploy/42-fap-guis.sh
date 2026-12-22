@@ -61,7 +61,7 @@ metadata:
   name: facis-nifi
   namespace: ${NS}
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-nginx
+    cert-manager.io/cluster-issuer: ${CERT_ISSUER:?set CERT_ISSUER in site.env}
     nginx.ingress.kubernetes.io/backend-protocol: HTTPS   # NiFi serves HTTPS only
     nginx.ingress.kubernetes.io/affinity: cookie
     nginx.ingress.kubernetes.io/proxy-body-size: 100m
@@ -84,7 +84,7 @@ stage_superset() {
   step "credentials"
   credentials facis-superset facis-guard-client-superset
   step "Superset"
-  export KC_URL   # render reads the environment
+  export KC_URL WALLET_REALM   # render reads the environment
   render "${KIT_DIR}/manifests/fap-guis/superset-footer.py" "${OUT}/superset-footer.py"
   kubectl -n "${NS}" get supersetcluster superset -o json | jq --rawfile f "${OUT}/superset-footer.py" --arg k "${FOOTER}" '
     def e(n; k): {name: n, valueFrom: {secretKeyRef: {name: "facis-guard-client-superset", key: k}}};

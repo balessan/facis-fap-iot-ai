@@ -55,7 +55,7 @@ for pair in "${ORG_A_TENANT}=${ORG_A_HOST}" "${ORG_B_TENANT}=${ORG_B_HOST}"; do
                             podSelector: {matchLabels: {"app.kubernetes.io/component": "proxy", "app.kubernetes.io/name": "envoy"}}}],
                     ports: [{protocol: "TCP", port: 8080}]}]}}]}' > "${OUT}/${t}.json"
   if [ "${APPLY}" = 1 ]; then kubectl apply --server-side --force-conflicts --field-manager=facis-deploy -f "${OUT}/${t}.json"
-  else kubectl apply --server-side --dry-run=server --field-manager=facis-deploy -f "${OUT}/${t}.json"; fi
+  else kubectl apply --server-side --force-conflicts --dry-run=server --field-manager=facis-deploy -f "${OUT}/${t}.json"; fi
 done
 
 t="${TENANT}"; h="${TENANT_HOST}"
@@ -81,4 +81,4 @@ kubectl -n "${NS}" get httproute "${t}-ocm-verifier" -o json | jq --arg t "${t}"
                           podSelector: {matchLabels: {"app.kubernetes.io/component": "proxy", "app.kubernetes.io/name": "envoy"}}}],
                   ports: [{protocol: "TCP", port: 8080}]}]}}]}' > "${OUT}/${t}.json"
 if [ "${APPLY}" = 1 ]; then kubectl apply --server-side --force-conflicts --field-manager=facis-deploy -f "${OUT}/${t}.json"
-else kubectl apply --server-side --dry-run=server --field-manager=facis-deploy -f "${OUT}/${t}.json"; fi
+else kubectl apply --server-side --force-conflicts --dry-run=server --field-manager=facis-deploy -f "${OUT}/${t}.json"; fi

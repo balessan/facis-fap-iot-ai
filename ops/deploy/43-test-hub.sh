@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # 43-test-hub.sh: the test hub (contract demo, CR01 test run) at https://${DEMO_HOST}, behind
-# the login of Keycloak realm facis (every account of the realm). Namespace test-hub, one pod:
+# the login of Keycloak realm ${STAFF_REALM} (every account of the realm). Namespace ${TEST_HUB_NAMESPACE}, one pod:
 #   - login: oauth2-proxy, the only port reachable from outside the pod (NetworkPolicy);
-#   - hub: services/dsp-connector/local/test-hub.js of commit ${HUB_REF}, downloaded from GitHub
-#     and prepared by an init container (no custom image);
+#   - hub: services/dsp-connector/local/test-hub.js of commit ${HUB_REF} (default: this
+#     checkout's), downloaded from GitHub and prepared by an init container (no custom image);
 #   - opa: a policy engine of its own. The contract demo writes to it, so it must never be the
 #     platform's. Contracts created in the demo are lost when the pod restarts.
 # Its third page shows the last report of the live suite, published by 44-live-suite.sh.
@@ -17,7 +17,10 @@ load_config
 require_context
 
 NS="${TEST_HUB_NAMESPACE:-test-hub}"; CLIENT=test-hub; HOST="${DEMO_HOST:?set DEMO_HOST in site.env}"
-HUB_REF="${HUB_REF:-de6c62666679947adc7b5d17487bc8b376109f66}"     # PR #60
+# the hub's code comes with #65: refuse a checkout without it; by default the commit of this
+# checkout, which must be on GitHub (the init container downloads that commit's archive)
+need_file "${FAP_DIR}/services/dsp-connector/local/test-hub.js"
+HUB_REF="${HUB_REF:-$(git -C "${FAP_DIR}" rev-parse HEAD)}"
 NODE_IMAGE="${ORCE_IMAGE:?set ORCE_IMAGE in site.env}"
 OPA_IMAGE="openpolicyagent/opa:1.22.0-static@sha256:906bfc9904b2693733e7959d71773dd073e6c135cf06f26d955abe94603e82b3"
 LOGIN_IMAGE="quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
@@ -34,7 +37,7 @@ T="$(curl -fsS -d grant_type=password -d client_id=admin-cli --data-urlencode "u
   --data-urlencode "password@${PW}" "${KC_URL}/realms/master/protocol/openid-connect/token" | jq -r .access_token)"
 [ -n "${T}" ] && [ "${T}" != null ] || die "no admin token from ${KC_URL}"
 kc() { curl -fsS -H @<(printf 'Authorization: Bearer %s\n' "${T}") -H 'Content-Type: application/json' "$@"; }
-CLIENTS="${KC_URL}/admin/realms/facis/clients"
+CLIENTS="${KC_URL}/admin/realms/${STAFF_REALM:-facis}/clients"
 ID="$(kc "${CLIENTS}?clientId=${CLIENT}" | jq -r '.[0].id // empty')"
 body() { jq -n --rawfile s "${CS}" --arg c "${CLIENT}" --arg u "https://${HOST}" '{clientId: $c, name: "Test hub", protocol: "openid-connect",
   enabled: true, publicClient: false, secret: ($s | rtrimstr("\n")), standardFlowEnabled: true, directAccessGrantsEnabled: false,
@@ -108,7 +111,7 @@ spec:
             - --reverse-proxy=true
             - --provider=oidc
             - --provider-display-name=your FACIS account
-            - --oidc-issuer-url=${KC_URL}/realms/facis
+            - --oidc-issuer-url=${KC_URL}/realms/${STAFF_REALM:-facis}
             - --client-id=${CLIENT}
             - --code-challenge-method=S256
             - --scope=openid profile email
@@ -156,7 +159,7 @@ metadata:
   name: test-hub
   namespace: ${NS}
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-nginx
+    cert-manager.io/cluster-issuer: ${CERT_ISSUER:?set CERT_ISSUER in site.env}
     nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
     nginx.ingress.kubernetes.io/proxy-buffer-size: 16k
 spec:

@@ -10,9 +10,10 @@ namespaces, versions, organisation names, and the names of secret files. It live
 repository, in a directory named by `FACIS_SITE` (`site.env`, `services.env`, `secrets/`).
 Nothing is edited in the checkout at deployment time.
 
-The steps live in [`ops/deploy/`](../ops/deploy/README.md). Each one prints what it would change,
-and changes the cluster only with `--apply`. Steps not yet moved there are marked *moving*; until
-then they are only described below.
+The steps live in [`ops/deploy/`](../ops/deploy/README.md), numbered in the order below. Each one
+prints what it would change, and changes the cluster only with `--apply`; with `DIFF=1 --apply` it
+only compares what it would install with what runs. `00-preflight.sh` and `01-trino.sh` (making
+room on a small cluster) come first.
 
 ## Site configuration
 
@@ -40,19 +41,22 @@ Secrets the steps **create themselves** when the file is missing (32 random byte
 | File | Used by | Created by |
 |---|---|---|
 | `kc-client-facis-trino` | Trino's Keycloak client (wallet login on Trino's web page) | step 46 |
-| `guard-client-<application>` | each application's client of the guard (Hydra) | stage 4 (*moving*) |
-| `guard-admin-token`, `guard-hydra-system-secret`, `guard-postgres-password` | the guard | stage 4 (*moving*) |
-| `facis-decision-hmac` | signature of the policy engine's decisions | stage 4 (*moving*) |
-| `apisix-oidc-client-secret`, `credential-admin-client-secret`, `logs-oidc-client-secret`, `wallet-sso-client-secret`, `test-hub-client-secret`, `test-hub-cookie-secret` | the Keycloak clients of APISIX, the credential administration, Grafana, PCM Cloud's wallet, the test hub | stages 3–9 (*moving*) |
-| `issuer-api-token-<tenant>` | bearer token of each organisation's issuer API, given to the credential administration, the connectors and step 45 | stage 5 (*moving*) |
-| `orce-admin-token`, `orce-editor-password`, `logs-grafana-admin-password` | ORCE's admin API and editor, Grafana's admin | stages 6, 8 (*moving*) |
+| `guard-client-<application>` | each application's client of the guard (Hydra) | step 30 |
+| `guard-admin-token`, `guard-hydra-system-secret`, `guard-postgres-password` | the guard | step 30 |
+| `facis-decision-hmac` | signature of the policy engine's decisions | step 30 |
+| `apisix-oidc-client-secret`, `credential-admin-client-secret`, `logs-oidc-client-secret`, `wallet-sso-client-secret`, `test-hub-client-secret`, `test-hub-cookie-secret` | the Keycloak clients of APISIX, the credential administration, Grafana, PCM Cloud's wallet, the test hub | steps 25, 33, 37, 41, 43 |
+| `issuer-api-token-<tenant>` | bearer token of each organisation's issuer API, given to the credential administration, the connectors and step 45 | step 32 |
+| `orce-admin-token`, `orce-editor-password`, `logs-grafana-admin-password` | ORCE's admin API and editor, Grafana's admin | steps 35, 41 |
 
 Secrets the **operator supplies**, because they come from another system:
 
 | File | What | How to get it |
 |---|---|---|
 | `kc-admin-password` | password of `KC_ADMIN_USER`, a master-realm administrator of the existing Keycloak | from whoever runs Keycloak; used only to add realms and clients |
-| `kafka-client/{ca.crt,tls.crt,tls.key}` | a client certificate the Kafka cluster's `kafka-client-tls` AuthenticationClass trusts (90 days) | minted by a pod of the Stackable secret operator (stage 6) |
+| `orce-credential-secret` | the shared ORCE's credential secret (`orce-secrets`) | created by step 35 when missing |
+| `ai-insight/<VARIABLE>` | one file per key of the AI Insight service, e.g. `AI_INSIGHT_LLM__API_KEY` | from the language-model provider's console |
+| `demo-wallet-password`, `orce-editor-password` | a PCM Cloud test account (step 55) and ORCE's break-glass editor login (step 56) | the test account's password as set in PCM Cloud; the editor password is created by step 35 |
+| `kafka-client/{ca.crt,tls.crt,tls.key}` | a client certificate the Kafka cluster's `kafka-client-tls` AuthenticationClass trusts (90 days) | minted by a pod of the Stackable secret operator (step 35) |
 | `trino-password` | password of a Trino user, only while password login is still on (`46-trino-login.sh passwords-on`) | from whoever runs the Stackable cluster; drop it after `passwords-off` |
 | `walt-id-auth.conf` | walt.id's session keys (optional demo wallet) | `openssl rand -base64 32` for each key of walt.id's `auth.conf` |
 
@@ -68,15 +72,15 @@ Check before a commit that nothing of a site went into the checkout:
 | # | Stage | Artefacts | Step |
 |---|---|---|---|
 | 0 | **Prerequisites**: Kubernetes with an ingress controller, cert-manager, External Secrets Operator; the Stackable data platform (Kafka, NiFi, Trino, Spark, Superset); a Keycloak | outside this repository; versions in [`deployment.md`](deployment.md) | – |
-| 1 | **Secret store**: OpenBao, one zone per namespace, Secrets made by the External Secrets Operator (NFR-ICAM-01) | [`infrastructure/secrets/`](../infrastructure/secrets/) | *moving* |
-| 2 | **OCM W-Stack**: `eclipse-xfsc/deployment` at the pinned commit, images by digest; TLS 1.3 at its gateway | [`infrastructure/wstack/`](../infrastructure/wstack/), lock `wstack-images.cluster.lock.tsv` | *moving* |
-| 3 | **PCM Cloud** on the existing Keycloak (NATS listener), the wallet routes of the tenant gateway; optionally walt.id | [`infrastructure/wstack/`](../infrastructure/wstack/) | *moving* |
-| 4 | **Login**: the guard and its policy engine; realm `facis-wallet`, whose only login is the wallet; one client per application | [`services/guard/`](../services/guard/), [`services/guard/keycloak/setup-broker.sh`](../services/guard/keycloak/setup-broker.sh), [`infrastructure/opa/`](../infrastructure/opa/) | *moving* |
-| 5 | **Issuers and administration**: each organisation's issuer, the role-credential administration (FR-IAM-005) | [`infrastructure/wstack/`](../infrastructure/wstack/), [`services/credential-admin/`](../services/credential-admin/) | *moving* |
-| 6 | **Data plane**: the DSP connectors, the shared ORCE with AI Insight, APISIX, the ingress and its blocks, network policies | [`services/dsp-connector/`](../services/dsp-connector/), [`services/simulation/k8s/orce/`](../services/simulation/k8s/orce/), [`infrastructure/apisix/`](../infrastructure/apisix/), [`infrastructure/ingress/`](../infrastructure/ingress/), [`infrastructure/networkpolicy/`](../infrastructure/networkpolicy/) | *moving* |
+| 1 | **Secret store**: OpenBao, one zone per namespace, Secrets made by the External Secrets Operator (NFR-ICAM-01) | [`infrastructure/secrets/`](../infrastructure/secrets/) | `62-openbao.sh` |
+| 2 | **OCM W-Stack**: `eclipse-xfsc/deployment` at the pinned commit, images by digest; TLS 1.3 at its gateway | [`infrastructure/wstack/`](../infrastructure/wstack/), lock `wstack-images.cluster.lock.tsv` | `05-sources.sh`, `10-prereqs.sh`, `20-wstack.sh` |
+| 3 | **PCM Cloud** on the existing Keycloak (NATS listener), the wallet routes of the tenant gateway; optionally walt.id | [`infrastructure/wstack/`](../infrastructure/wstack/) | `21`–`25` |
+| 4 | **Login**: the guard and its policy engine; realm `facis-wallet`, whose only login is the wallet; one client per application | [`services/guard/`](../services/guard/), [`services/guard/keycloak/setup-broker.sh`](../services/guard/keycloak/setup-broker.sh), [`infrastructure/opa/`](../infrastructure/opa/) | `30-guard.sh`, `31-facis-wallet.sh` |
+| 5 | **Issuers and administration**: each organisation's issuer, the role-credential administration (FR-IAM-005) | [`infrastructure/wstack/`](../infrastructure/wstack/), [`services/credential-admin/`](../services/credential-admin/) | `32-issuers.sh`, `33-credential-admin.sh` |
+| 6 | **Data plane**: the DSP connectors, the shared ORCE with AI Insight, APISIX, the ingress and its blocks, network policies | [`services/dsp-connector/`](../services/dsp-connector/), [`services/simulation/k8s/orce/`](../services/simulation/k8s/orce/), [`infrastructure/apisix/`](../infrastructure/apisix/), [`infrastructure/ingress/`](../infrastructure/ingress/), [`infrastructure/networkpolicy/`](../infrastructure/networkpolicy/) | `34`–`40` |
 | 7 | **Lakehouse identity** (FR-IAM-008, TC-GOV-001): each service's key in OpenBao and its FapServiceCredential; its Keycloak account; Trino asks the policy engine for every query; the lakehouse jobs, NiFi and Superset log in without a password | [`services/service-identity/`](../services/service-identity/), `infrastructure/opa/bundle/trino/` and `infrastructure/stackable/trino-opa-authorization.yaml` (*moving*: Trino policy, after #50 and #64), [`infrastructure/stackable/`](../infrastructure/stackable/), [`infrastructure/lakehouse/`](../infrastructure/lakehouse/) | [`ops/deploy/45`–`49`](../ops/deploy/README.md) |
-| 8 | **Observability**: the audit log (collector, Loki, Grafana) and Trino's query log | [`infrastructure/logging/`](../infrastructure/logging/), [`infrastructure/stackable/trino-query-log.yaml`](../infrastructure/stackable/trino-query-log.yaml) | *moving* |
-| 9 | **Verification**: the acceptance run and the negative suite against the installation | [`ops/acceptance/`](../ops/acceptance/), [`ops/negative/`](../ops/negative/) | *moving* |
+| 8 | **Observability**: the audit log (collector, Loki, Grafana) and Trino's query log | [`infrastructure/logging/`](../infrastructure/logging/), [`infrastructure/stackable/trino-query-log.yaml`](../infrastructure/stackable/trino-query-log.yaml) | `41-logs.sh`, `42-fap-guis.sh` |
+| 9 | **Verification**: the acceptance run and the negative suite against the installation | [`ops/acceptance/`](../ops/acceptance/), [`ops/negative/`](../ops/negative/) | `43`, `44`, `50`–`61` (`61-full-run.sh` runs them in order) |
 
 ### Stage 7 in detail
 

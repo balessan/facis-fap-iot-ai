@@ -86,7 +86,7 @@ EOF
     --set-file "dsp.iam.issuerToken=${SITE}/secrets/issuer-api-token-${t}"
     --set-file "dedicatedOrce.adminToken=${SITE}/secrets/dsp-${id}-orce-admin-token" "${sig[@]}")
   local es=()
-  if [ "${APPLY}" = 1 ] && has_store "${NS}"; then
+  if chart_store "${NS}"; then
     # NFR-ICAM-01: the chart's Secrets go to OpenBao (values rendered by the chart; the
     # plain settings stay in the ConfigMap <rel>-dsp-settings), made by the operator
     step "connector ${id^^}: secrets to OpenBao"

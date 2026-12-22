@@ -38,10 +38,10 @@ cat > "${OUT}/values.yaml" <<EOF
 # ops/deploy (33-credential-admin.sh). No secret value here.
 publicUrl: https://${ADMIN_HOST}
 oidc:
-  issuer: ${KC_URL}/realms/facis
+  issuer: ${KC_URL}/realms/${STAFF_REALM:-facis}
 keycloak:
   url: ${KC_URL}
-  realm: facis
+  realm: ${STAFF_REALM:-facis}
 issuer:
   url: http://issuer-${ORG_A_TENANT}.${WSTACK_NAMESPACE}.svc.cluster.local:8080
   origin: https://${ORG_A_HOST}
@@ -59,7 +59,7 @@ ingress:
   className: nginx
   tlsSecretName: credential-admin-tls
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-nginx
+    cert-manager.io/cluster-issuer: ${CERT_ISSUER:?set CERT_ISSUER in site.env}
 EOF
 ok "${OUT}/values.yaml"
 

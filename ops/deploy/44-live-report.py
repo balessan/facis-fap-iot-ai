@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The hub's report from the two result files of the live suite (44-live-suite.sh publish)."""
 import json
 import sys
