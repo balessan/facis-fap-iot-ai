@@ -317,11 +317,13 @@ rule_want() {
     echo "deny-access-authenticator REQUIRED $(jq -cnS --arg m "$4" '{denyErrorMessage: $m}')"
 }
 set_rule() { # ALIAS WANTED VARIABLE
-    local old n=0 x q c
-    if [ -z "${!3}" ] && [ -n "$(rule_now "$1")" ]; then
+    local old n=0 x q c now
+    # assigned on its own line: a failed admin call inside rule_now then ends the script
+    now="$(rule_now "$1")"
+    if [ -z "${!3}" ] && [ -n "${now}" ]; then
         echo "FAIL: \"$1\" is set and $3 is not given: give the list, or $3=any to open the application" >&2; exit 1
     fi
-    [ "$(rule_now "$1")" != "$2" ] || return 0
+    [ "${now}" != "$2" ] || return 0
     client_enabled false
     executions "${APP_ROLES}"
     old="$(jq -r --arg a "$1" '.[] | select(.displayName == $a) | .id' "${work}/out")"
@@ -339,7 +341,8 @@ set_rule() { # ALIAS WANTED VARIABLE
         must "202 204" PUT "${R}/authentication/flows/$(enc "${APP_ROLES}")/executions" "${work}/ex"
     fi
     # the application's client stays disabled if the rule is not exactly the wanted one
-    [ "$(rule_now "$1")" = "$2" ] || { echo "FAIL: \"$1\" is not as wanted; the client ${APP} stays disabled" >&2; exit 1; }
+    now="$(rule_now "$1")"
+    [ "${now}" = "$2" ] || { echo "FAIL: \"$1\" is not as wanted; the client ${APP} stays disabled" >&2; exit 1; }
     echo "   set: $1"
 }
 set_rule "${APP_RULE}" "$(rule_want "${APP_ALLOWED_ROLES:-}" conditional-user-role \
@@ -521,8 +524,10 @@ claim() { # attribute multivalued
 }
 # exactly the audiences asked for
 must 200 GET "${R}/clients/${CID}/protocol-mappers/models"
-for x in $(jq -r --arg a ",${AUDIENCE// /}," '.[] | select(.protocolMapper == "oidc-audience-mapper" and ("," + (.config["included.custom.audience"] // "") + "," as $v | $a | contains($v) | not)) | .id' "${work}/out"); do
-    must 204 DELETE "${R}/clients/${CID}/protocol-mappers/models/${x}"; done
+# (the list goes through a file: a jq error then ends the script instead of deleting nothing)
+jq -r --arg a ",${AUDIENCE// /}," '.[] | select(.protocolMapper == "oidc-audience-mapper"
+    and ((("," + (.config["included.custom.audience"] // "") + ",") as $v | $a | contains($v)) | not)) | .id' "${work}/out" > "${work}/stale"
+while read -r x; do must 204 DELETE "${R}/clients/${CID}/protocol-mappers/models/${x}"; done < "${work}/stale"
 for a in ${AUDIENCE//,/ }; do client_mapper "audience ${a}" oidc-audience-mapper "$(jq -cn --arg a "${a}" '{"included.custom.audience": $a,
     "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true"}')"; done
 client_mapper org_did oidc-usermodel-attribute-mapper "$(claim org_did false)"

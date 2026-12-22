@@ -118,6 +118,7 @@ test('a valid presentation gives a token with the claims of the credential, and 
     assert.deepEqual(w.calls.consent.grant_access_token_audience, ['facis-lakehouse']);
     assert.equal(w.calls.token.client_secret, undefined);
     assert.equal(w.calls.policy[0].correlation_id, 'corr-12345678');
+    assert.deepEqual(w.calls.policy[0].purposes, ['ai_insight'], 'the policy checks the purposes too');
 });
 
 const refused = {

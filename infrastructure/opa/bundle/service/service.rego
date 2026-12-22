@@ -4,13 +4,14 @@
 # (FR-IAM-008).
 # Query: POST /v1/data/facis/service/allow
 #   {"input": {"service": <service DID>, "service_type": ..., "org_did": ..., "roles": [...],
-#              "issuer": <credential issuer DID>, "audience": <data service>}}
+#              "purposes": [...], "issuer": <credential issuer DID>, "audience": <data service>}}
 # Decision object: {"allow": bool, "reason": str}. Deny by default. All must hold:
 #   - the issuer is trusted and vouches for the organisation (as for people);
 #   - the service is registered: data.facis.login_config.services[<service DID>], with
 #     its type and organisation;
 #   - every role of the credential is one the registration allows (a service gets no
 #     more than registered, and no part of a credential that asks for more);
+#   - the same for its purposes (at least one, as the credential schema requires);
 #   - the audience is registered for it.
 package facis.service
 
@@ -30,15 +31,23 @@ registered if {
 }
 
 roles_allowed if {
+	is_array(input.roles)
 	count(input.roles) > 0
 	every r in input.roles { r in registration.allowed_roles }
 }
 
-allow := {"allow": true, "reason": "registered service, roles and audience allowed"} if {
+purposes_allowed if {
+	is_array(input.purposes)
+	count(input.purposes) > 0
+	every p in input.purposes { p in object.get(registration, "purposes", []) }
+}
+
+allow := {"allow": true, "reason": "registered service, roles, purposes and audience allowed"} if {
 	data.facis.common.valid_did(input.org_did)
 	issuer_vouches
 	registered
 	roles_allowed
+	purposes_allowed
 	input.audience in registration.audiences
 } else := {"allow": false, "reason": "invalid or missing org_did"} if {
 	not data.facis.common.valid_did(input.org_did)
@@ -48,4 +57,6 @@ allow := {"allow": true, "reason": "registered service, roles and audience allow
 	not registered
 } else := {"allow": false, "reason": "a role of the credential is not allowed for this service"} if {
 	not roles_allowed
+} else := {"allow": false, "reason": "a purpose of the credential is not allowed for this service"} if {
+	not purposes_allowed
 } else := {"allow": false, "reason": "audience not allowed for this service"}

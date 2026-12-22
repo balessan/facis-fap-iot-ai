@@ -259,7 +259,7 @@ async function mintKeycloak(claims, audience) {
         let d = null;
         try {
             const r = await http(s.policyUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ input: {
-                service: c.sub, service_type: c.serviceType, org_did: c.org_did, roles: c.roles, issuer: c.iss, audience: b.audience, correlation_id: cid } }) });
+                service: c.sub, service_type: c.serviceType, org_did: c.org_did, roles: c.roles, purposes: c.purposes, issuer: c.iss, audience: b.audience, correlation_id: cid } }) });
             d = r.status === 200 ? parse(r.text) : null;
         } catch (e) { d = null; }
         if (!d || !d.result) unavailable('policy engine unavailable');

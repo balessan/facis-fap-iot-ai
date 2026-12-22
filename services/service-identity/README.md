@@ -37,15 +37,16 @@ in the service.
 2. The organisation's issuer offers a `FapServiceCredential`; its wallet accepts it with
    that key. Put the credential in a Secret, key `credential`, mounted by the service.
 3. The guard: `serviceLogin.enabled` and `vcts` in the chart; the service in the policy
-   data, `facis.login_config.services.<service DID>` = `{type, allowed_roles, audiences}`. With Keycloak:
-   one audience, and exactly the roles of the credential. Otherwise the guard answers 403 ("does not
+   data, `facis.login_config.services.<service DID>` = `{type, allowed_roles, purposes, audiences}`. With Keycloak:
+   one audience, and exactly the roles and purposes of the credential. Otherwise the guard answers 403 ("does not
    match its credential" in its log).
 4. Keycloak: the service's account, `services/guard/keycloak/setup-services.sh`
    ([Keycloak mode](../guard/docs/keycloak-broker.md#services)).
 5. Trino: authentication type `JWT` with `key-file` = `<realm>/protocol/openid-connect/certs`,
-   `principal-field=azp` (`lakehouse_user` where Trino asks the policy engine, see
-   [`infrastructure/opa`](../../infrastructure/opa/README.md)), `required-issuer` = the realm (without Keycloak: the guard's JWKS,
-   `sub`, the guard), `required-audience=facis-lakehouse`.
+   `principal-field=lakehouse_user`, `required-issuer` = the realm (without Keycloak: the guard's JWKS
+   and the guard), `required-audience=facis-lakehouse`. The services send the same `lakehouse_user` as
+   their Trino user, so Trino needs no impersonation rule, and the policy engine reads the service, its
+   organisation, roles and purposes from that name ([`infrastructure/opa`](../../infrastructure/opa/README.md)).
    Restart the coordinator.
 
 The credential expires: issue a new one before, and revoke the old one. A running service

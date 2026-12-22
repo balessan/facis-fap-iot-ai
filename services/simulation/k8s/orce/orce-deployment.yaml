@@ -92,6 +92,9 @@ spec:
       # the OpenBao Kubernetes role of FACIS_SERVICE_BAO_ROLE is bound to this account
       serviceAccountName: orce-ai-insight
       automountServiceAccountToken: false
+      # ORCE runs as uid 1000: the group makes the 0440 token and credential files readable
+      securityContext:
+        fsGroup: 1000
       containers:
         - name: orce
           image: registry.facis.cloud/facis/orce:2.0.3-facis
@@ -134,16 +137,17 @@ spec:
             - name: NODE_EXTRA_CA_CERTS
               value: "/etc/kafka-certs/ca.crt"
 
+
+            # GUI Generator settings
+            - name: FACIS_GUI_SCHEMAS_PATH
+              value: "/opt/dcm-schemas"
+
           # The AI Insight flows log in to Trino with their FapServiceCredential, exchanged
           # at the guard for a short token (FR-IAM-008, services/service-identity/README.md):
           # no Trino password, no client secret. The settings are in orce-service-identity.
           envFrom:
             - configMapRef:
                 name: orce-service-identity
-
-            # GUI Generator settings
-            - name: FACIS_GUI_SCHEMAS_PATH
-              value: "/opt/dcm-schemas"
 
           # ── Volume mounts ────────────────────────────────────────
           volumeMounts:
@@ -164,6 +168,7 @@ spec:
             # Kafka mTLS certificates
             - name: kafka-certs
               mountPath: /etc/kafka-certs
+              readOnly: true
             # the service's credential (Secret, key "credential") and the pod's identity token
             # for OpenBao, where the credential's key signs and never leaves
             - name: service-credential
@@ -171,7 +176,6 @@ spec:
               readOnly: true
             - name: service-identity
               mountPath: /var/run/facis-service
-              readOnly: true
               readOnly: true
 
           # ── Resources ────────────────────────────────────────────

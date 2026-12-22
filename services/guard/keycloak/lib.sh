@@ -12,13 +12,15 @@ kc_login() {
 if [ -n "${KC_ADMIN_CLIENT_ID:-}" ]; then
     [ -r "${KC_ADMIN_CLIENT_SECRET_FILE:-}" ] || { echo "set KC_ADMIN_CLIENT_SECRET_FILE" >&2; exit 2; }
     oneline "${KC_ADMIN_CLIENT_SECRET_FILE}" > "${work}/s"
-    curl -s --max-time 20 -o "${work}/tok.json" "${KC_URL}/realms/${ADMIN_REALM}/protocol/openid-connect/token" \
-        -d grant_type=client_credentials --data-urlencode "client_id=${KC_ADMIN_CLIENT_ID}" --data-urlencode "client_secret@${work}/s"
+    curl -sS --max-time 20 -o "${work}/tok.json" "${KC_URL}/realms/${ADMIN_REALM}/protocol/openid-connect/token" \
+        -d grant_type=client_credentials --data-urlencode "client_id=${KC_ADMIN_CLIENT_ID}" --data-urlencode "client_secret@${work}/s" \
+        || { rm -f "${work}/s"; echo "Keycloak at ${KC_URL} cannot be reached" >&2; exit 1; }
 else
     [ -n "${KC_ADMIN_USER:-}" ] && [ -r "${KC_ADMIN_PASSWORD_FILE:-}" ] || { echo "set KC_ADMIN_USER and KC_ADMIN_PASSWORD_FILE (or KC_ADMIN_CLIENT_ID and KC_ADMIN_CLIENT_SECRET_FILE)" >&2; exit 2; }
     oneline "${KC_ADMIN_PASSWORD_FILE}" > "${work}/s"
-    curl -s --max-time 20 -o "${work}/tok.json" "${KC_URL}/realms/${ADMIN_REALM}/protocol/openid-connect/token" \
-        -d grant_type=password -d client_id=admin-cli --data-urlencode "username=${KC_ADMIN_USER}" --data-urlencode "password@${work}/s"
+    curl -sS --max-time 20 -o "${work}/tok.json" "${KC_URL}/realms/${ADMIN_REALM}/protocol/openid-connect/token" \
+        -d grant_type=password -d client_id=admin-cli --data-urlencode "username=${KC_ADMIN_USER}" --data-urlencode "password@${work}/s" \
+        || { rm -f "${work}/s"; echo "Keycloak at ${KC_URL} cannot be reached" >&2; exit 1; }
 fi
 rm -f "${work}/s"
 jq -e -r '.access_token' "${work}/tok.json" >/dev/null 2>&1 || { echo "no admin token from ${KC_URL} (realm ${ADMIN_REALM}): $(jq -c '{error, error_description}' "${work}/tok.json" 2>/dev/null)" >&2; exit 1; }

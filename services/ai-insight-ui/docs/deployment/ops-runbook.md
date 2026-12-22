@@ -278,8 +278,9 @@ export FACIS_OPENAI_API_KEY=sk-<your-key>
 export FACIS_OPENAI_MODEL=gpt-4.1-mini
 export FACIS_ANTHROPIC_API_KEY=sk-ant-<your-key>
 export FACIS_ANTHROPIC_MODEL=claude-sonnet-4-20250514
-export FACIS_KEYCLOAK_URL=https://keycloak.example.com/realms/facis/protocol/openid-connect/token
 ```
+
+The flows log in to Trino with the service's FapServiceCredential (the `FACIS_SERVICE_*` settings of `.env.example`), not with a Keycloak password.
 
 The ORCE flow tabs read these variables when processing requests.
 

@@ -9,6 +9,7 @@ config := {
 	"services": {"did:web:org-x.facis.cloud:services:ai-insight": {
 		"type": "ai_insight_service",
 		"allowed_roles": ["data_analyst"],
+		"purposes": ["analytics"],
 		"audiences": ["facis-lakehouse"],
 	}},
 }
@@ -18,6 +19,7 @@ base := {
 	"service_type": "ai_insight_service",
 	"org_did": "did:web:org-x.facis.cloud",
 	"roles": ["data_analyst"],
+	"purposes": ["analytics"],
 	"issuer": "did:web:org-x.facis.cloud",
 	"audience": "facis-lakehouse",
 }
@@ -58,3 +60,12 @@ test_denied_without_deployment_data if {
 	d := allow with input as base with data.facis.login_config as {}
 	d.allow == false
 }
+
+# roles must be a list: an object whose values are allowed roles is refused
+test_roles_not_a_list_denied if decide({"roles": {"a": "data_analyst"}}).allow == false
+
+test_unregistered_purpose_denied if {
+	decide({"purposes": ["analytics", "marketing"]}).reason == "a purpose of the credential is not allowed for this service"
+}
+
+test_no_purpose_denied if decide({"purposes": []}).allow == false

@@ -61,14 +61,15 @@ async function obtain() {
         grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange', subject_token_type: 'urn:facis:token-type:sd-jwt-vc-presentation',
         subject_token: credential + input + '.' + signed.data.signature.split(':').pop(), audience: setting('FACIS_SERVICE_AUDIENCE', 'facis-lakehouse') }).toString());
     const claims = JSON.parse(Buffer.from(t.access_token.split('.')[1], 'base64url').toString('utf8'));
-    return { access_token: t.access_token, user: claims.lakehouse_user || claims.azp || claims.sub, expires_at: claims.exp * 1000, source: 'fap_service_credential' };
+    return { access_token: t.access_token, user: claims.lakehouse_user || claims.azp || claims.sub, expires_at: Number.isFinite(claims.exp) ? claims.exp * 1000 : Date.now() + 60000, source: 'fap_service_credential' };
 }
 
 (async () => {
     try {
-        // one exchange at a time: calls that arrive meanwhile wait for the same token
+        // one exchange at a time: calls that arrive meanwhile wait for the same token. A token
+        // is renewed 150 s before it expires: a Trino query (100 s at most) reuses it on every page.
         let kept = global.get('facisServiceToken');
-        if (msg.trinoForceRefresh || !kept || (!kept.pending && kept.value.expires_at < Date.now() + 45000)) {
+        if (msg.trinoForceRefresh || !kept || (!kept.pending && kept.value.expires_at < Date.now() + 150000)) {
             const pending = obtain();
             kept = { pending };
             global.set('facisServiceToken', kept);

@@ -58,11 +58,9 @@ Before starting, gather the following credentials and configuration values:
 | LLM chat completions URL | Request endpoint | Your LLM provider console or docs |
 | Trino hostname | Connect to query engine | Kubernetes Service FQDN or external IP |
 | Trino port | Connect to query engine | Typically 8443 (HTTPS) |
-| Trino OIDC token URL | OIDC password-flow exchange | Keycloak realm configuration |
-| Trino OIDC client ID | OIDC authentication | Keycloak FACIS client |
-| Trino OIDC client secret | OIDC authentication | Keycloak FACIS client |
-| Keycloak test user | Credential for OIDC flow | Created in Keycloak admin console |
-| Keycloak test password | Credential for OIDC flow | Created in Keycloak admin console |
+| AI Insight service's FapServiceCredential | Trino login, no password ([`services/service-identity`](../../../service-identity/README.md)) | The organisation's issuer |
+| OpenBao role and key of the service | Signs the credential's presentations | OpenBao (`ocm-wstack/<tenant>/svc-ai-insight`) |
+| Guard's service token URL | Exchanges the presentation for a 5-minute token | `https://<guard host>/guard/service/token` |
 | Trino CA certificate | TLS verification | Kubernetes secret or file (PEM format) |
 | Redis URL (optional) | Cache backend | `redis://host:port/db` or disabled |
 

@@ -207,3 +207,35 @@ test('follows nextUri chain', async () => {
         server.close();
     }
 });
+
+test('without a service token, Trino is not called and the overlay is served', async () => {
+    let hits = 0;
+    const server = http.createServer((req, res) => { hits++; res.end('{}'); });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    try {
+        const flowCtx = new Map();
+        await runNode(CAT_FLOW, 'dsp-cat-derive-fn', {
+            env: baseEnv({ DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port }),
+            msg: { trinoAuth: undefined, serviceTokenError: 'OpenBao login failed' },
+            flowCtx
+        });
+        assert.equal(hits, 0, 'no request without a token');
+        assert.equal(flowCtx.get('catalogueSource'), 'overlay-fallback');
+    } finally {
+        server.close();
+    }
+});
+
+test("every connector flow checks the server's certificate unless DSP_TLS_VERIFY is 'false'", () => {
+    const dir = path.join(__dirname, '../../flows');
+    const found = [];
+    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
+        for (const n of JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'))) {
+            const f = String(n.func || '');
+            if (/rejectUnauthorized\s*:\s*false/.test(f)) found.push(file + ' ' + n.id);
+        }
+    }
+    assert.deepEqual(found, [], 'certificate check turned off');
+    const derive = JSON.parse(fs.readFileSync(path.join(dir, 'facis-dsp-catalogue.json'), 'utf8')).find((n) => n.id === 'dsp-cat-derive-fn');
+    assert.match(derive.func, /rejectUnauthorized:\s*env\.get\('DSP_TLS_VERIFY'\)\s*!==\s*'false'/);
+});

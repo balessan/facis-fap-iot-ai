@@ -60,7 +60,12 @@ client --Bearer <Keycloak token>--> https://fap-iotai.facis.cloud/lakehouse/data
 
 ### Demo personas
 
-| User (password `$DEMO_PASSWORD`) | Realm role | purpose claim | org_did claim | Expected |
+The password personas below are for a local Keycloak only. On the integration cluster
+every login goes through a wallet (realm `facis-wallet`, no password grant): present a
+credential with the same role and purpose instead, and use the access token the wallet
+login gives where the steps below ask for `$TOKEN`.
+
+| User (password `$DEMO_PASSWORD`, local only) | Realm role | purpose claim | org_did claim | Expected |
 |---|---|---|---|---|
 | `demo-scientist` | `data_scientist` | `ai_insight` | `did:web:facis.city.example` | 200 insight |
 | `demo-analyst` | `data_analyst` | `analytics` | `did:web:facis.city.example` | 403 (OPA: purpose) |
@@ -73,9 +78,8 @@ server), log in with `services/guard/local/present.sh data_scientist` — the
 minted token carries `roles: ["data_scientist"]`, `purpose:
 ["analytics","ai_insight"]`, `org_did: did:web:org-a.local.test`,
 `aud: facis-ai-insight`, 5-minute expiry, no refresh token: the same shape the
-Keycloak persona gets on the cluster. The only config difference is the roles
-claim path: `AI_INSIGHT_AUTH__ROLES_CLAIM=roles` for the guard,
-`realm_access.roles` for Keycloak. Locally, `present.sh operator` is refused
+Keycloak persona gets on the cluster. Both put the roles in `roles`
+(`AI_INSIGHT_AUTH__ROLES_CLAIM=roles`). Locally, `present.sh operator` is refused
 by the UI client's policy (deny case); for a purpose-deny case locally, use
 `present.sh data_analyst` — it presents purpose `analytics` only (purposes
 follow the role, like the Keycloak personas), so OPA answers 403 on the AI
@@ -182,9 +186,11 @@ password, client secret or key (`services/service-identity/README.md`).
    the service's own key and nothing else.
 2. OpenBao signs a one-time presentation of the credential, addressed to the guard.
 3. `POST /guard/service/token` checks the signature, the issuer, the expiry, the status
-   list and the policy `facis.service`, and answers a token of five minutes
-   (`sub` = the service's DID, `aud` = `facis-lakehouse`).
-4. Trino checks that token against the guard's published keys.
+   list and the policy `facis.service`, then has Keycloak (realm `facis-wallet`) issue a
+   token of five minutes for the service's account: `azp` = the service's DID,
+   `aud` = `facis-lakehouse`, `lakehouse_user` = the name Trino's policy reads.
+4. Trino checks that token against Keycloak's published keys (realm `facis-wallet`).
+   Without Keycloak, the guard issues the token itself and Trino checks the guard's keys.
 
 To show: a query answered with such a token; the same presentation sent again, a revoked
 credential, and the credential without its key are each refused.
