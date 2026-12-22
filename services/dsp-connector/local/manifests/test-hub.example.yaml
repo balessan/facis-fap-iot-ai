@@ -31,7 +31,7 @@ spec:
       serviceAccountName: test-hub
       containers:
         - name: hub
-          image: facis-test-hub:latest   # image embedding this repo, with
+          image: facis-test-hub:1.0.0   # build and pin a real digest   # image embedding this repo, with
                                          # kubectl, helm and k6 for the probes
           env:
             - { name: PORT, value: "8091" }
@@ -39,7 +39,7 @@ spec:
             - { name: OPA_URL, value: "http://test-hub-opa:8181" }  # dedicated OPA
           ports: [{ containerPort: 8091 }]
         - name: login-proxy
-          image: quay.io/oauth2-proxy/oauth2-proxy:latest
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
           args:
             - --provider=oidc
             - --client-id=facis-test-hub
@@ -50,7 +50,7 @@ spec:
             - --upstream=http://127.0.0.1:8091
             - --http-address=0.0.0.0:4180
             - --cookie-secure=true
-            - --email-domain=*
+            - --email-domain=<domain>   # only the tenant's users, not the whole realm
           volumeMounts:
             - { name: proxy-secrets, mountPath: /secrets, readOnly: true }
           ports: [{ containerPort: 4180 }]
@@ -79,7 +79,7 @@ spec:
     metadata: { labels: { app: test-hub-opa } }
     spec:
       containers:
-        - { name: opa, image: openpolicyagent/opa:latest, args: ["run", "--server", "--addr", ":8181", "/bundle"], ports: [{ containerPort: 8181 }], volumeMounts: [{ name: bundle, mountPath: /bundle, readOnly: true }] }
+        - { name: opa, image: openpolicyagent/opa:1.10.1, args: ["run", "--server", "--addr", ":8181", "/bundle"], ports: [{ containerPort: 8181 }], volumeMounts: [{ name: bundle, mountPath: /bundle, readOnly: true }] }
       volumes:
         - { name: bundle, configMap: { name: test-hub-opa-bundle } }
 ---
@@ -121,3 +121,39 @@ spec:
 apiVersion: v1
 kind: ServiceAccount
 metadata: { name: test-hub, namespace: facis }
+---
+# OPA bundle used by the dedicated OPA (built from infrastructure/opa/bundle)
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: test-hub-opa-bundle, namespace: facis }
+data:
+  bundle.tar.gz: |
+    PLACEHOLDER - build with: opa build infrastructure/opa/bundle -o bundle.tar.gz
+    and base64 it here, or mount the repo instead
+---
+# rights the read-only probes need (get/list on deployments, pods, configmaps;
+# the destructive probes are NOT enabled in this example)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: test-hub-probes, namespace: facis }
+rules:
+  - apiGroups: ["apps"]      resources: [deployments]            verbs: [get, list]
+  - apiGroups: [""]          resources: [pods, configmaps]       verbs: [get, list]
+  - apiGroups: [""]          resources: [services]               verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: test-hub-probes, namespace: facis }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: test-hub-probes }
+subjects: [{ kind: ServiceAccount, name: test-hub, namespace: facis }]
+---
+# the OPA is reachable only from the hub pod
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: test-hub-opa, namespace: facis }
+spec:
+  podSelector: { matchLabels: { app: test-hub-opa } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: test-hub } } }]
+      ports: [{ port: 8181, protocol: TCP }]

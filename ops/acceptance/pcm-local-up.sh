@@ -78,7 +78,7 @@ EOF
 k -n "$ns" rollout status deploy/pcm-keycloak --timeout=240s
 
 pkill -f "port-forward svc/pcm-keycloak $kc_port" 2>/dev/null || true
-setsid bash -c "kubectl --context $ctx -n $ns port-forward svc/pcm-keycloak $kc_port:8080 >/tmp/pcm-kc-pf.log 2>&1 </dev/null" >/dev/null 2>&1 &
+nohup kubectl --context "$ctx" -n "$ns" port-forward svc/pcm-keycloak "$kc_port:8080" >/tmp/pcm-kc-pf.log 2>&1 </dev/null &
 sleep 3
 kc="http://localhost:$kc_port"
 token="$(curl -s -X POST "$kc/realms/master/protocol/openid-connect/token" -d 'grant_type=password&client_id=admin-cli&username=admin&password=admin-local-pcm' | jq -r .access_token)"
@@ -140,7 +140,7 @@ k -n "$ns" rollout status deploy/pcm-cloud-account-service --timeout=240s || tru
 k -n "$ns" get deploy
 
 pkill -f "port-forward svc/pcm-cloud-web-ui" 2>/dev/null || true
-setsid bash -c "kubectl --context $ctx -n $ns port-forward svc/pcm-cloud-web-ui-web-ui-service $wallet_port:3000 >/tmp/pcm-wallet-pf.log 2>&1 </dev/null" >/dev/null 2>&1 &
+nohup kubectl --context "$ctx" -n "$ns" port-forward svc/pcm-cloud-web-ui-web-ui-service "$wallet_port:3000" >/tmp/pcm-wallet-pf.log 2>&1 </dev/null &
 sleep 3
 
 echo "== done. Run the hub with:"
