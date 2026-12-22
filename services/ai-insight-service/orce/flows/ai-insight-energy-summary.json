@@ -161,6 +161,10 @@
           {
             "id": "fn_run_energy_exec_finish",
             "port": 1
+          },
+          {
+            "id": "fn_run_energy_prompt_policy",
+            "port": 1
           }
         ]
       }
@@ -183,8 +187,37 @@
       [],
       [],
       [
-        "http_llm_energy_request"
+        "fn_run_energy_prompt_policy"
       ]
+    ]
+  },
+  {
+    "id": "fn_run_energy_prompt_policy",
+    "type": "function",
+    "z": "subflow_energy_exec",
+    "name": "Prompt allowed by the policy?",
+    "func": "// The policy engine decides whether this prompt may go to the language model\n// (facis.ai_insight.prompt): on the verified roles and purpose, the size of what is sent\n// and this person's prompts in the last minute. The limits are in the bundle. No answer\n// from it: nothing is sent (503). One copy per insight; tests/flows/prompt-policy.spec.js\n// keeps them equal.\n// Outputs: 1 = call the model, 2 = refused.\nif (String(env.get('AI_INSIGHT_POLICY__OPA_ENABLED') || 'true').trim().toLowerCase() === 'false') return [msg, null];\nconst opaUrl = String(env.get('AI_INSIGHT_POLICY__OPA_URL') || 'http://policy-engine:8181').replace(/\\/+$/, '') + '/v1/data/facis/ai_insight/prompt';\nconst identity = msg.identity || {};\nconst chars = ((msg.payload && msg.payload.messages) || []).reduce((n, m) => n + String(m.content || '').length, 0);\nconst store = global.get('aiInsightPrompts') || {};\nglobal.set('aiInsightPrompts', store);\nconst since = Date.now() - 60000;\nfor (const k of Object.keys(store)) { store[k] = store[k].filter((t) => t > since); if (!store[k].length) delete store[k]; }\nconst who = String(identity.sub || 'anonymous');\nconst before = (store[who] || []).length;\n(store[who] = store[who] || []).push(Date.now());   // counted before the answer: calls made together count too\nconst input = { roles: identity.roles || [], purpose: identity.purpose || [], prompt_chars: chars, prompts_last_minute: before, correlation_id: msg._authCorrelationId || null };\nif (identity.org_did) input.org_did = identity.org_did;\nconst ask = msg._opaClient || ((path, body) => new Promise((resolve, reject) => {\n    const data = JSON.stringify(body);\n    const req = (opaUrl.startsWith('https:') ? https : http).request(opaUrl, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) }, timeout: 3000 }, (res) => {\n        let buf = '';\n        res.on('data', (c) => { buf += c; if (buf.length > 65536) req.destroy(new Error('OPA response too large')); });\n        res.on('end', () => { try { resolve({ status: res.statusCode, body: JSON.parse(buf) }); } catch (e) { reject(new Error('bad OPA response')); } });\n    });\n    req.on('timeout', () => req.destroy(new Error('OPA timeout')));\n    req.on('error', reject);\n    req.end(data);\n}));\nconst refuse = (status, detail) => { msg._refusedStatus = status; msg.statusCode = status; msg.payload = { detail }; node.send([null, msg]); };\n(async () => {\n    let d = null, err = null;\n    try { d = (await ask('/v1/data/facis/ai_insight/prompt', { input })).body.result; } catch (e) { err = e.message; }\n    node.warn(JSON.stringify({ event: 'ai_insight.opa_decision', correlationId: msg._authCorrelationId || null, at: new Date().toISOString(),\n        query: 'facis/ai_insight/prompt', result: d && d.allow === true ? 'allowed' : 'denied', reason: (d && d.reason) || err, prompt_chars: chars, prompts_last_minute: before,\n        policyVersion: env.get('AI_INSIGHT_POLICY__BUNDLE_VERSION') || 'unknown', sub: identity.sub || null }));\n    if (d && d.allow === true) node.send([msg, null]);\n    else if (d) refuse(d.retry === true ? 429 : 403, 'Policy engine denied the prompt: ' + (d.reason || 'no reason'));\n    else refuse(503, 'policy engine unavailable (fail closed)');\n})();\nreturn null;\n",
+    "outputs": 2,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "http",
+        "module": "http"
+      },
+      {
+        "var": "https",
+        "module": "https"
+      }
+    ],
+    "x": 460,
+    "y": 180,
+    "wires": [
+      [
+        "http_llm_energy_request"
+      ],
+      []
     ]
   },
   {
@@ -396,7 +429,7 @@
     "type": "function",
     "z": "tab_ai_insight_energy_summary",
     "name": "Guard502SingleResponse",
-    "func": "if (msg._energyResponseDispatched) {\n    return null;\n}\nmsg._energyResponseDispatched = true;\n\nconst detail = (msg.payload && msg.payload.detail)\n    ? String(msg.payload.detail)\n    : 'Upstream dependency failure while generating insight';\n\nmsg.statusCode = 502;\nmsg.headers = {\n    'Content-Type': 'application/json'\n};\nmsg.payload = {\n    detail\n};\n\nreturn msg;\n",
+    "func": "if (msg._energyResponseDispatched) {\n    return null;\n}\nmsg._energyResponseDispatched = true;\n\nconst detail = (msg.payload && msg.payload.detail)\n    ? String(msg.payload.detail)\n    : 'Upstream dependency failure while generating insight';\n\nmsg.statusCode = msg._refusedStatus || 502;   // a refusal of the policy keeps its status\nmsg.headers = {\n    'Content-Type': 'application/json'\n};\nmsg.payload = {\n    detail\n};\n\nreturn msg;\n",
     "outputs": 1,
     "noerr": 0,
     "initialize": "",
