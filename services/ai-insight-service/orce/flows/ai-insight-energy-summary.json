@@ -377,7 +377,7 @@
     "type": "function",
     "z": "tab_ai_insight_energy_summary",
     "name": "StoreLatestEnergy",
-    "func": "const latest = global.get('aiInsightLatestOutputs') || {};\nconst outputsById = global.get('aiInsightOutputsById') || {};\nif (msg && msg.payload && msg.payload.metadata) {\n    const snapshot = JSON.parse(JSON.stringify(msg.payload));\n    const metadata = snapshot.metadata || {};\n    const outputId = String(metadata.output_id || '').trim();\n\n    latest['energy-summary'] = {\n        cached_at: metadata.timestamp || new Date().toISOString(),\n        output: snapshot,\n    };\n    global.set('aiInsightLatestOutputs', latest);\n\n    const fallbackText = [\n        String(snapshot.summary || ''),\n        ...((Array.isArray(snapshot.key_findings) ? snapshot.key_findings : []).map((item) => '- ' + String(item))),\n        ...((Array.isArray(snapshot.recommendations) ? snapshot.recommendations : []).map((item) => '- ' + String(item))),\n    ].filter((line) => String(line).trim().length > 0).join('\\n');\n\n    if (outputId) {\n        outputsById[outputId] = {\n            id: outputId,\n            insight_type: 'energy-summary',\n            agreement_id: String(metadata.agreement_id || 'unknown-agreement'),\n            asset_id: String(metadata.asset_id || 'unknown-asset'),\n            input_data: JSON.parse(JSON.stringify(msg.energyRequest || {})),\n            llm_model: String(metadata.llm_model || 'rule-based-fallback'),\n            output_text: (typeof msg._llmRawText === 'string' && msg._llmRawText.trim()) ? msg._llmRawText.trim() : fallbackText,\n            structured_output: {\n                summary: String(snapshot.summary || ''),\n                key_findings: Array.isArray(snapshot.key_findings) ? snapshot.key_findings.map((item) => String(item)) : [],\n                recommendations: Array.isArray(snapshot.recommendations) ? snapshot.recommendations.map((item) => String(item)) : [],\n            },\n            timestamp: String(metadata.timestamp || new Date().toISOString()),\n        };\n        global.set('aiInsightOutputsById', outputsById);\n    }\n}\nreturn msg;\n",
+    "func": "const latest = global.get('aiInsightLatestOutputs') || {};\nconst outputsById = global.get('aiInsightOutputsById') || {};\nif (msg && msg.payload && msg.payload.metadata) {\n    const snapshot = JSON.parse(JSON.stringify(msg.payload));\n    const metadata = snapshot.metadata || {};\n    const outputId = String(metadata.output_id || '').trim();\n\n    latest['energy-summary'] = {\n        cached_at: metadata.timestamp || new Date().toISOString(),\n        output: snapshot,\n    };\n    global.set('aiInsightLatestOutputs', latest);\n\n    const fallbackText = [\n        String(snapshot.summary || ''),\n        ...((Array.isArray(snapshot.key_findings) ? snapshot.key_findings : []).map((item) => '- ' + String(item))),\n        ...((Array.isArray(snapshot.recommendations) ? snapshot.recommendations : []).map((item) => '- ' + String(item))),\n    ].filter((line) => String(line).trim().length > 0).join('\\n');\n\n    if (outputId) {\n        outputsById[outputId] = {\n            id: outputId,\n            // NEG-AI-025: the owner is recorded from the verified identity, so a\n            // lookup can refuse another subject's output\n            owner: (msg.identity && msg.identity.sub) || (msg.accessContext && msg.accessContext.subject) || null,\n            insight_type: 'energy-summary',\n            agreement_id: String(metadata.agreement_id || 'unknown-agreement'),\n            asset_id: String(metadata.asset_id || 'unknown-asset'),\n            input_data: JSON.parse(JSON.stringify(msg.energyRequest || {})),\n            llm_model: String(metadata.llm_model || 'rule-based-fallback'),\n            output_text: (typeof msg._llmRawText === 'string' && msg._llmRawText.trim()) ? msg._llmRawText.trim() : fallbackText,\n            structured_output: {\n                summary: String(snapshot.summary || ''),\n                key_findings: Array.isArray(snapshot.key_findings) ? snapshot.key_findings.map((item) => String(item)) : [],\n                recommendations: Array.isArray(snapshot.recommendations) ? snapshot.recommendations.map((item) => String(item)) : [],\n            },\n            timestamp: String(metadata.timestamp || new Date().toISOString()),\n        };\n        global.set('aiInsightOutputsById', outputsById);\n    }\n}\nreturn msg;\n",
     "outputs": 1,
     "noerr": 0,
     "initialize": "",
@@ -589,5 +589,15 @@
         "node_get_trino_token_energy"
       ]
     ]
+  },
+  {
+    "id": "aiinsight-trino-tls-verify",
+    "type": "tls-config",
+    "name": "Trino TLS: verify the server certificate (the private CA comes from NODE_EXTRA_CA_CERTS)",
+    "cert": "",
+    "key": "",
+    "ca": "",
+    "verifyservercert": true,
+    "z": "tab_aiui_energy_summary"
   }
 ]

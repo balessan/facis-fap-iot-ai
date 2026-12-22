@@ -161,7 +161,7 @@
     "ret": "obj",
     "paytoqs": "ignore",
     "url": "",
-    "tls": "",
+    "tls": "aiinsight-trino-tls-verify",
     "persist": false,
     "proxy": "",
     "insecureHTTPParser": false,
@@ -667,5 +667,15 @@
         "node_get_trino_token"
       ]
     ]
+  },
+  {
+    "id": "aiinsight-trino-tls-verify",
+    "type": "tls-config",
+    "name": "Trino TLS: verify the server certificate (the private CA comes from NODE_EXTRA_CA_CERTS)",
+    "cert": "",
+    "key": "",
+    "ca": "",
+    "verifyservercert": true,
+    "z": "tab_aiui_anomaly"
   }
 ]
