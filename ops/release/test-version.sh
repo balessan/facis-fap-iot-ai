@@ -12,8 +12,8 @@ is() { # expected, type, ref
 is 1.2.3 tag v1.2.3
 is 1.2.3 tag 1.2.3
 is 1.2.3-rc.1 tag v1.2.3-rc.1
-is 0.0.0-sha.0123456789ab branch main
-is 0.0.0-sha.0123456789ab branch feature/x
+is 0.0.0-sha.g0123456789ab branch main
+is 0.0.0-sha.g0123456789ab branch feature/x
 is refused tag qa-ready-2026-05-08
 is refused tag v1.2
 is refused tag v01.2.3

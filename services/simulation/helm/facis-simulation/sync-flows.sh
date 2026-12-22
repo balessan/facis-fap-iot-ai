@@ -24,7 +24,13 @@ mkdir -p "${DEST}"
 # Wipe stale copies first so removed flows don't linger in the ConfigMap.
 find "${DEST}" -maxdepth 1 -type f \( -name '*.json' -o -name '*.subflow.json' \) -delete
 
-cp -v "${ORCE_DIR}"/flows/*.json "${DEST}/"
+# The legacy flows (orce/DEPRECATED.md) run only with compatibilityMode=legacy, which
+# renders no flow ConfigMap; in orce mode they would take over node ids of the live tabs.
+LEGACY=(facis-simulation.json facis-simulation-cluster.json)
+for flow in "${ORCE_DIR}"/flows/*.json; do
+    [[ " ${LEGACY[*]} " == *" $(basename "${flow}") "* ]] && continue
+    cp -v "${flow}" "${DEST}/"
+done
 if [[ -d "${ORCE_DIR}/subflows" ]]; then
     cp -v "${ORCE_DIR}"/subflows/*.subflow.json "${DEST}/" 2>/dev/null || true
 fi

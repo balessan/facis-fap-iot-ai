@@ -29,8 +29,8 @@ Builds every image and packages every chart of the repository.
 
 | Trigger | Version | Pushed |
 |---|---|---|
-| Pull request that touches a Dockerfile, a chart or the release scripts | `0.0.0-sha.<commit>` | No: build and package only |
-| Manual run (`workflow_dispatch`) | `0.0.0-sha.<commit>` | Yes, a development version |
+| Pull request that touches an image's sources, a chart or the release scripts | `0.0.0-sha.g<commit>` | No: build and package only |
+| Manual run (`workflow_dispatch`), on any branch or tag | `0.0.0-sha.g<commit>` | Yes, a development version |
 | Published GitHub release | The tag without its `v`. It must be SemVer (`v1.2.3`, `v1.2.3-rc.1`) | Yes |
 
 | Image | Built from |
@@ -39,7 +39,7 @@ Builds every image and packages every chart of the repository.
 | `simulation-orce` | `services/simulation/orce` |
 | `sftp-ingestion-service` | `services/sftp-ingestion-service` |
 | `ai-insight-orce` | `services/ai-insight-service/orce` |
-| `ai-insight-ui` | `services/ai-insight-ui` |
+| `ai-insight-ui` | `services/ai-insight-ui` (local development and the chart's standalone variant only: its nginx proxies the simulation's control API without a login, so never put it behind a public route) |
 
 Images are `linux/amd64`. The run's summary lists each image with its digest: deploy by digest.
 Charts (`services/*/helm/*` and `infrastructure/*/chart`) are pushed to

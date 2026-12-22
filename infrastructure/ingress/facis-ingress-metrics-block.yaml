@@ -12,6 +12,10 @@ metadata:
   namespace: orce
   annotations:
     nginx.ingress.kubernetes.io/denylist-source-range: "0.0.0.0/0, ::/0"
+    # a regular expression of its own, case-insensitive like the connector's routes
+    # (Express): /dsp/METRICS and /dsp/metrics/ are blocked too, whatever the other
+    # Ingresses of the host say
+    nginx.ingress.kubernetes.io/use-regex: "true"
 spec:
   ingressClassName: nginx
   tls:
@@ -23,7 +27,7 @@ spec:
       http:
         paths:
           - path: /dsp/metrics
-            pathType: Prefix
+            pathType: ImplementationSpecific
             backend:
               service:
                 name: facis-dsp-connector-orce

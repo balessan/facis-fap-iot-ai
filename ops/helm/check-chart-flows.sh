@@ -4,7 +4,10 @@
 # they install from a clean checkout (an operator's `helm install`, or a GitOps
 # tool that can't run scripts). For each chart with a sync-flows.sh:
 #   1. the copies in its files/ match the sources (sync-flows.sh changes nothing);
-#   2. the rendered flow ConfigMap has every source flow.
+#   2. the copies are committed, not only on disk (an ignored copy counts as missing);
+#   3. no two copies of a chart share a node id (the flow deploy merges by id, so one
+#      would take the other's node over);
+#   4. the rendered flow ConfigMap has every copy.
 # The guard's chart is checked by its own workflow (build-flow.py --check).
 #
 # It runs sync-flows.sh, so on a mismatch the working tree already holds the
@@ -38,7 +41,7 @@ state() {
     if [ "${uncommitted}" = 1 ]; then
         find "$1/files" -type f -name '*.json' -exec git hash-object --no-filters {} \; -print | paste - - | sort
     else
-        git status --porcelain -- "$1/files"
+        git status --porcelain --ignored -- "$1/files"
     fi
 }
 
@@ -65,14 +68,16 @@ for sync in services/*/helm/*/sync-flows.sh; do
         bad "${chart}: the flow ConfigMap does not render"
         continue
     fi
+    dup="$(find "${chart}/files/orce-flows" -type f -name '*.json' -exec jq -r 'if type == "array" then .[] else ., (.flow // [])[] end
+        | objects | .id // empty' {} + | sort | uniq -d | head -5 | tr '\n' ' ')"
+    [ -z "${dup}" ] || bad "${chart}: node ids in more than one flow copy: ${dup}"
     n=0
     missing=""
-    for flow in "${chart}"/../../orce/flows/*.json "${chart}"/../../orce/subflows/*.json; do
-        [ -e "${flow}" ] || continue   # no subflows
+    while IFS= read -r flow; do
         n=$((n + 1))
         name="$(basename "${flow}")"
         grep -qE "^  \"?${name//./\\.}\"?: " "${work}/flows.yaml" || missing="${missing} ${name}"
-    done
-    if [ -n "${missing}" ]; then bad "${chart}: not in the rendered ConfigMap:${missing}"; else echo "ok    ${chart}: ${n} source flows rendered"; fi
+    done < <(find "${chart}/files/orce-flows" -type f -name '*.json' | sort)
+    if [ -n "${missing}" ]; then bad "${chart}: not in the rendered ConfigMap:${missing}"; else echo "ok    ${chart}: ${n} flow copies rendered"; fi
 done
 exit "${fail}"

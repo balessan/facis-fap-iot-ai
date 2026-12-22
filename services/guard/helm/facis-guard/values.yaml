@@ -211,10 +211,12 @@ loginProvider:
   # -- Media type asked of the status list services (one only). Only a list
   #    signed by the credential's issuer is accepted.
   statusListAccept: application/statuslist+jwt
-  # -- Bit order of token status lists: msb for the W-Stack's status service,
-  #    which fills them from the most significant bit; lsb for an issuer that
-  #    follows the format (IETF Token Status List). The wrong order reads
-  #    another credential's status: check it with a revoked credential.
+  # -- Bit order of token status lists. It follows the W-Stack's status list service:
+  #    msb up to 1.5.0 (infrastructure/wstack/wstack-images.lock.tsv, the local W-Stack),
+  #    lsb from 1.6.0 (wstack-images.cluster.lock.tsv) and for any issuer that follows the
+  #    IETF Token Status List. The wrong order reads another credential's status, so a
+  #    revoked credential passes: set it with the lock you install, and check it with a
+  #    revoked credential.
   statusListBitOrder: msb
   attemptTtlSeconds: 300
   # -- How long the login provider waits for each answer of the services it calls
