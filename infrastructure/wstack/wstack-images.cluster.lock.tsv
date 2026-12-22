@@ -1,0 +1,34 @@
+# deployment @ 01f9e932d505fc9323ce7e47e89a30055189fc6b (ref 01f9e932d505fc9323ce7e47e89a30055189fc6b), generated 2026-12-21T14:31:26Z
+kind	source	digest	used_by
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/common-services/sd-jwt-service:1.2.9-helm	sha256:2df9818abcd71778fbffc33a65259942a75cd2210bd7788c0abd5dd8d0530125	OCM W-Stack/SdJwt Service
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/credential-offering-bootstrap:0.1.0	sha256:4206c93cd6df89e8e5bc51de788abaa833bbcd80d834dc4bc4c0bbd5ef8893f0	OCM W-Stack/Offering Dummy
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/credential-retrieval-service:1.2.0-helm	sha256:0299da70f721f71007bdcb7163b6e91d388ae035e3e51857853c87906dff4f93	OCM W-Stack/Credential Retrieval
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/credential-verification-service:1.4.2-helm	sha256:4202411cfe135649d3b87a76a049fd320afc9e1002953e805a8d4d03e97b0818	OCM W-Stack/Credential Verification Service Chart
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/dummycontentsigner:2.4.4-helm	sha256:83510277131dca23b44e0edbe89580cfc1ae070131e4d7224be989b1841ffa61	OCM W-Stack/Dummy Content Signer
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/issuance-service:1.9.2-helm	sha256:dd89850671fcdd73b40e3fb0e5a2a28fa5cdc527113610b6c5405ccde3128424	OCM W-Stack/Credential Issuance
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/pre-authorization-bridge:2.5.7-helm	sha256:fdc3af88a1ef8247bbd7f66e8bea3e6f2bac0cf06d960878f53ea44fb2e77453	OCM W-Stack/Pre Authorization Bridge Chart
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/status-list-service:1.5.0-helm	sha256:31d61a243798e27279ac6a2ae3709b68cee228438677b5339ad06118c6a6323f	OCM W-Stack/Status List Service Chart
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/storage-service:1.4.0-helm	sha256:1a707feef2019b2232b898f4bcf3056166e053f1ce365961fcafdb9642d4374c	OCM W-Stack/Storage Service
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/well-known-service:1.5.2-helm	sha256:581279e839fb804ec562ca8f5eac72d6d17e339da4fee3f6fdf29162869b27ca	OCM W-Stack/Well Known Chart
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/pcm-cloud/account-service:1.0.18-alpha.helm	sha256:901c4eacc7b48afc3b955021edaa1be03b8c593116969f1a01b4b25c988d840f	PCM Cloud/Account Service
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/pcm-cloud/web-ui:1.0.30-alpha.helm	sha256:83c5894c94ce863b507de3ba024f543a48022693793bdc9ffe37c7db017fa1af	PCM Cloud/Web UI
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/tsa/cache:1.1.7-alpha.helm	sha256:48ab946f66d8d3ca37310d2dea2075c1eda5a357725767142f5e34eb489cb999	OCM W-Stack/Cache-Service
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/tsa/policy:1.1.3-helm	sha256:f875bbec9588810e3cffb1569ebcad5e1813c2b789919fb7349a023007f07491	OCM W-Stack/Policy Chart
+chart	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/tsa/signer:2.3.4-helm	sha256:63c98e1a3d4cb4cb57cd9ddb277024a37cac55fbabe4af667375041dfe06c82e	OCM W-Stack/Crypto Service
+image	nginxinc/nginx-unprivileged:1.28-alpine	sha256:7377697a821c131a924a7105fafbe7414db4e9fcc77a6f08f776f33f141ec3f8	PCM Cloud/Api Proxy
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/common-services/sd-jwt-service:1.2.14	sha256:8db60ee54c4052678854ecbdf8a0a9f3ca4d524428a88dd8faa7d0ee3c40d3d7	OCM W-Stack/SdJwt Service
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/credential-offering-bootstrap:dev	sha256:08ee7788c7662f975a91969cc19d20ad04c34aaf29ef4137f3e76475cad0afd9	OCM W-Stack/Offering Dummy
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/credential-retrieval-service:1.2.0	sha256:a5cc36e4c710e003bcff51172e22f4dc13f0650b39249ed2f429e6b7e909c9f9	OCM W-Stack/Credential Retrieval
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/credential-verification-service:1.4.2	sha256:fe9290ec26f5ac21bf6883910f4754546fbe5034d0c3adf74c3b6986e314eb77	OCM W-Stack/Credential Verification Service Chart
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/dummycontentsigner:2.4.3	sha256:569947e9457038fab1feea7680fd404a853f02e5e340c68299525bb030296893	OCM W-Stack/Dummy Content Signer
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/issuance-service:1.9.2	sha256:3c23625b01d2ecd34b97faceabb98369e41549eb8f9d5a75567bfd01a0e4dfec	OCM W-Stack/Credential Issuance
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/pre-authorization-bridge:2.5.7	sha256:31461cb1b75731836dad1992869e8424fc8c0712f7e094c8d7fed527733e4585	OCM W-Stack/Pre Authorization Bridge Chart
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/status-list-service:1.6.0	sha256:616df22f8f987273358923d16581c009f9243bc6b8d140d22daa4e3fc1579d00	OCM W-Stack/Status List Service Chart
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/storage-service:1.4.0	sha256:2a1fcd495e9304baba95a8d4f9cc3cbc7d0dd4d976e96b2398ca2ca70d67a8c2	OCM W-Stack/Storage Service
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/ocm-wstack/well-known-service:1.5.2	sha256:7c3bc7a028b21f3e76cfa482a2a7195cc5aab54505fe2c275e8c364c1c50e836	OCM W-Stack/Well Known Chart
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/pcm-cloud/account-service:1.0.19-alpha	sha256:21cbc7e207d01a94cbfafb66c7c26e6aafb0f1b2ae8b5f953bf6f49106112403	PCM Cloud/Account Service
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/pcm-cloud/web-ui:1.0.31-alpha	sha256:8755537a37b781585c236792f1165f08fe94921303159cea6bde73f2d8a95191	PCM Cloud/Web UI
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/tsa/cache:1.1.8-alpha	sha256:46a1cfb9ccdd5aff2b31e6de99fd97a188f2a66a4f777137b1d5be24dc8356c9	OCM W-Stack/Cache-Service
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/tsa/crypto-provider-hashicorp-vault-plugin:2.0.6	sha256:9d47f3a05babe7677e4cdf4e2f1dd8fcbcecbf635cef5fe7ecfa0b12c00372d7	OCM W-Stack/Crypto Service;OCM W-Stack/Storage Service;PCM Cloud/Account Service
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/tsa/policy:1.1.4	sha256:0275b144e1bb03ded111cdd12e185930fc53d4e8a4f65168feb56a6cc8c25862	OCM W-Stack/Policy Chart
+image	node-654e3bca7fbeeed18f81d7c7.ps-xaas.io/tsa/signer:2.3.9	sha256:e22095d7e0d9f210603470b230858b99e3edcecd69293d644653e635298e99cd	OCM W-Stack/Crypto Service

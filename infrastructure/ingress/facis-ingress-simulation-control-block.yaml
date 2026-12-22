@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+# Blocks the simulation's control calls (POST /api/v1/simulation/start, pause and
+# reset) on the public ingress: the simulation accepts them without a login. One
+# regex rule (use-regex: a case-insensitive prefix, ~* "^/api/v1/simulation/(start|...)")
+# also covers /START and /start/, which ORCE accepts as the same route; it is listed
+# before the /api/v1 Prefix rule of facis-ingress.yaml, as nginx tries regex
+# locations in order of length. The
+# denylist-source-range annotation makes nginx answer 403 for every source, as in
+# facis-ingress-iam-admin-block.yaml. In-cluster callers (port-forward, other
+# pods) reach the simulation's Service directly and are unaffected. The read
+# routes (/api/v1/simulation/status and the data) stay public.
+# Side effect: the Start, Pause and Reset buttons of the AI Insight UI get a 403
+# when the UI reaches the simulation through this host.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: facis-ingress-simulation-control-block
+  namespace: orce
+  annotations:
+    nginx.ingress.kubernetes.io/denylist-source-range: "0.0.0.0/0, ::/0"
+    nginx.ingress.kubernetes.io/use-regex: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - fap-iotai.facis.cloud
+      secretName: facis-wild
+  rules:
+    - host: fap-iotai.facis.cloud
+      http:
+        paths:
+          - path: /api/v1/simulation/(start|pause|reset)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: orce
+                port:
+                  number: 1880

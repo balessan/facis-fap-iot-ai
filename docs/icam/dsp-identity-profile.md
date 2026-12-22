@@ -101,9 +101,10 @@ Before any signature is checked, a token is refused when it's over 64 KiB, has o
 refers to a disclosure twice (which SD-JWT forbids) or nests over 32 levels.
 
 **Bit order of the status list.** The format reads entries from the least significant bit; the
-W-Stack's status service fills them from the most significant one. `DSP_STATUS_LIST_BIT_ORDER` (chart:
-`dsp.iam.statusListBitOrder`) is `msb` by default, for the W-Stack, and `lsb` for an issuer that
-follows the format. The wrong order reads another credential's status, so check it with a revoked
+W-Stack's status service filled them from the most significant one up to version 1.5.0, and follows
+the format from 1.6.0. `DSP_STATUS_LIST_BIT_ORDER` (chart: `dsp.iam.statusListBitOrder`) is `msb` by
+default, for 1.5.0 and the local W-Stack's lock; set `lsb` with 1.6.0 (the cluster lock,
+`infrastructure/wstack/wstack-images.cluster.lock.tsv`) and for any issuer that follows the format. The wrong order reads another credential's status, so check it with a revoked
 credential.
 
 DID documents are cached for `DSP_IAM_DID_CACHE_TTL_SECONDS` (300 s by default). On success the

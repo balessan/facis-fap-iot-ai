@@ -249,5 +249,6 @@ baseline, applied by `wstack-local-fixes.sh` and `public-routes.sh`):
   lists, which the tenant gateway lacks;
 - the guard asks status lists for one media type (`loginProvider.statusListAccept`): the W-Stack
   answers several with an empty body. It reads the signed token status list (`statuslist+jwt`),
-  whose bits the W-Stack fills in the W3C order rather than the order that format defines:
-  `loginProvider.statusListBitOrder: msb`, the default.
+  whose bits the W-Stack's status service filled in the W3C order up to 1.5.0
+  (`loginProvider.statusListBitOrder: msb`, the default, for the local W-Stack's lock) and in
+  the order that format defines from 1.6.0 (`lsb`, for the cluster lock).

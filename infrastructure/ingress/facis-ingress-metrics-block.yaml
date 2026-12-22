@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+# Blocks the DSP connector's Prometheus metrics (GET /dsp/metrics) on the public
+# ingress: they are served without a login. This Prefix rule is longer than the
+# /dsp rule of facis-ingress.yaml, so nginx routes the path here, and the
+# denylist-source-range annotation makes it answer 403 for every source, as in
+# facis-ingress-iam-admin-block.yaml. Prometheus scrapes the connector's Service
+# inside the cluster and is unaffected.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: facis-ingress-metrics-block
+  namespace: orce
+  annotations:
+    nginx.ingress.kubernetes.io/denylist-source-range: "0.0.0.0/0, ::/0"
+    # a regular expression of its own, case-insensitive like the connector's routes
+    # (Express): /dsp/METRICS and /dsp/metrics/ are blocked too, whatever the other
+    # Ingresses of the host say
+    nginx.ingress.kubernetes.io/use-regex: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - fap-iotai.facis.cloud
+      secretName: facis-wild
+  rules:
+    - host: fap-iotai.facis.cloud
+      http:
+        paths:
+          - path: /dsp/metrics
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: facis-dsp-connector-orce
+                port:
+                  number: 1880

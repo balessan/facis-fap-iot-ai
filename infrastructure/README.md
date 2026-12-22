@@ -36,7 +36,7 @@ infrastructure/
 ├── secrets/                           ExternalSecrets for the platform Secrets
 │                                      no service chart owns (chart, example
 │                                      values; see its README)
-└── wstack/                            OCM W-Stack baseline: lock of charts and
+└── wstack/                            OCM W-Stack baseline: locks of charts and
                                        images by digest, checks (see its README)
 ```
 
@@ -99,6 +99,10 @@ kubectl apply -f infrastructure/ingress/facis-ingress.yaml
 # Blocks /iam/admin/* on the public ingress (longer-prefix rule + denylist 403);
 # apply after facis-ingress.yaml so both rules are in place
 kubectl apply -f infrastructure/ingress/facis-ingress-iam-admin-block.yaml
+# Same way, for routes served without a login: the connector's metrics and the
+# simulation's start, pause and reset
+kubectl apply -f infrastructure/ingress/facis-ingress-metrics-block.yaml
+kubectl apply -f infrastructure/ingress/facis-ingress-simulation-control-block.yaml
 
 # 7. Monitoring (PrometheusRule — assumes kube-prometheus-stack is up)
 kubectl apply -f infrastructure/monitoring/alerts/facis-alerts.yaml
@@ -193,6 +197,13 @@ over the `/iam` rule of `facis-ingress.yaml`; its
 answer 403 for every source on that path. No snippet annotation is used
 (snippets are off by default in current ingress-nginx). In-cluster callers
 use the connector Service directly and are unaffected.
+
+### `ingress/facis-ingress-metrics-block.yaml`, `ingress/facis-ingress-simulation-control-block.yaml`
+
+The same refusal for routes that are served without a login: the connector's
+Prometheus metrics (`/dsp/metrics`) and the simulation's `start`, `pause` and
+`reset` calls. The AI Insight UI's simulation buttons get a 403 when the UI goes
+through this host; use a port-forward to control the simulation.
 
 ### `monitoring/`
 

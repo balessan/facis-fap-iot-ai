@@ -62,6 +62,12 @@ class Offline(unittest.TestCase):
         cb.check_offline(lock, r)
         self.assertEqual(r.failures, [], r.failures)
 
+    def test_cluster_lock_passes(self):
+        r = cb.Report()
+        lock = cb.parse_lock((cb.DEFAULT_LOCK.parent / "wstack-images.cluster.lock.tsv").read_text(), r)
+        cb.check_offline(lock, r)
+        self.assertEqual(r.failures, [])
+
     def test_bad_header(self):
         r = run_offline("kind\tsource\tdigest\tused_by\n")
         self.assertIn("header", r.failures[0])
