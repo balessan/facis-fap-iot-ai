@@ -75,7 +75,3 @@ services/simulation/k8s/nifi/certs/*.p12
 services/simulation/k8s/nifi/certs/*.csr
 services/simulation/k8s/nifi/certs/san.ext
 services/simulation/k8s/nifi/login-identity-providers.xml
-
-# Removed guard login dashboard UI (superseded by the test hub)
-services/*/orce/flows/dashboard-guard-login.json
-services/ai-insight-ui/orce/flows/dashboard-guard-login.json

@@ -49,7 +49,9 @@ restore() {
     k scale deployment/"$deploy" --replicas="$orig" >/dev/null 2>&1 || \
         echo "WARN  could not restore $deploy to $orig replicas" >&2
 }
-trap restore EXIT INT TERM
+trap 'restore; exit 130' INT
+trap 'restore; exit 143' TERM
+trap restore EXIT
 
 if ! k scale deployment/"$deploy" --replicas=0 >/dev/null 2>&1; then
     echo "FAIL  could not scale $deploy to 0"
@@ -59,7 +61,10 @@ fi
 # wait until no login-provider pod is left (max 60s)
 gone=0
 for _ in $(seq 1 12); do
-    n="$(k get pods -l app.kubernetes.io/component=login-provider --no-headers 2>/dev/null | wc -l)"
+    if ! n="$(k get pods -l app.kubernetes.io/component=login-provider --no-headers 2>/dev/null | wc -l)"; then
+        echo "FAIL  kubectl error while waiting for login-provider pods"
+        exit 1
+    fi
     [ "$n" -eq 0 ] && { gone=1; break; }
     sleep 5
 done

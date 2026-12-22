@@ -42,7 +42,10 @@ for url in "${urls[@]}"; do
     out12="$(echo | openssl s_client -connect "$host:$port" -servername "$host" -tls1_2 2>&1)"
     t13="$(printf '%s' "$out13" | grep -cE '^New, TLSv1\.3')"
     t12="$(printf '%s' "$out12" | grep -cE '^New, TLSv1\.2')"
-    if printf '%s' "$out13" | grep -qE 'Connection refused|timed out|No route|network is unreachable'; then
+    if ! getent hosts "$host" >/dev/null 2>&1; then
+        echo "FAIL  $host does not resolve"
+        fail=1
+    elif printf '%s' "$out13" | grep -qE 'Connection refused|timed out|No route|network is unreachable'; then
         echo "FAIL  $host:$port unreachable"
         fail=1
     elif [ "$t13" -ge 1 ] && [ "$t12" -eq 0 ]; then

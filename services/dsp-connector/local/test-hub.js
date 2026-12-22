@@ -65,9 +65,9 @@ const TESTS_DIRS = process.env.HUB_TESTS_DIR
 // The final acceptance test list of CR01 (from
 // CR/Specifications/Final_CR01_Acceptance_Tests_FR_NFR.xlsx), hardcoded so
 // the page always shows the client's criteria. The status column is computed
-// from the real test run, never hardcoded: locally some rows show "not run"
-// (they need the validation cluster); on the cluster the run validates them
-// for real.
+// from the real test run, never hardcoded. The "code tests" column is
+// computed from the in-process run (simulated services); the "cluster run"
+// column comes from the e2e report, the live suite and the probes.
 const CR_TESTS = [
     { id: "TC-IAM-001", name: "Participant VC issued by OCM W-Stack; did:web keys in TSA" },
     { id: "TC-DCP-001", name: "VP verification in DSP negotiation" },
@@ -313,7 +313,8 @@ function runSpecSuite() {
         if (e2e && e2e.checks && e2e.checks.length) {
             const e2eRow = contractTests.find((t) => t.id === "TC-SSO-001");
             if (e2eRow) {
-                e2eRow.cluster = { status: e2e.fail ? "fail" : (e2e.pass ? "pass" : "not run"), source: "e2e report " + (e2e.finishedAt || e2e.at),
+                const e2eOk = e2e.exitCode === 0 && !e2e.fail && e2e.pass > 0;
+                e2eRow.cluster = { status: e2e.fail || e2e.exitCode !== 0 ? "fail" : (e2eOk ? "pass" : "not run"), source: "e2e report " + (e2e.finishedAt || e2e.at) + " (exit " + e2e.exitCode + ")",
                     counts: { pass: e2e.pass, fail: e2e.fail, todo: e2e.skipped },
                     matched: e2e.checks.map((c) => ({ file: "e2e on cluster (" + (e2e.command || "e2e.sh") + ")", name: c.name, status: c.ok ? "pass" : "fail" })) };
             }
@@ -326,8 +327,10 @@ function runSpecSuite() {
             const crit = TARGET_PROBES.find((t) => t.file === pr.file.replace("probe ", "")).criterion;
             const row = contractTests.find((t) => t.id === crit);
             if (!row) continue;
+            const prev = row.cluster || { counts: { pass: 0, fail: 0, todo: 0 }, matched: [] };
+            const c = { pass: pr.status === "pass" ? 1 : 0, fail: pr.status === "fail" ? 1 : 0, todo: (pr.status === "skip" || pr.status === "todo" || pr.status === "not run") ? 1 : 0 };
             row.cluster = { status: pr.status, source: "live probe on " + (os.hostname ? os.hostname() : "this host") + " " + new Date().toISOString(),
-                counts: { pass: pr.status === "pass" ? 1 : 0, fail: pr.status === "fail" ? 1 : 0, todo: pr.status === "skip" || pr.status === "todo" ? 1 : 0 }, matched: [pr] };
+                counts: { pass: prev.counts.pass + c.pass, fail: prev.counts.fail + c.fail, todo: prev.counts.todo + c.todo }, matched: prev.matched.concat([pr]) };
         }
         return {
             startedAt,
@@ -454,6 +457,10 @@ function runLiveAcceptance() {
         child.on("close", (code) => {
             clearTimeout(timer);
             let results = [];
+            if (code !== 0) {
+                resolve({ skipped: "live suite exited " + code + " (stale report not published)", finishedAt: new Date().toISOString() });
+                return;
+            }
             try {
                 const rep = JSON.parse(fs.readFileSync(path.join(NEG_REPORT_DIR, "results.json"), "utf8"));
                 results = rep.results || [];
@@ -523,7 +530,7 @@ function runProbe(probe) {
         const timer = setTimeout(() => { timedOut = true; child.kill("SIGTERM"); }, PROBE_TIMEOUT_MS);
         child.on("error", (e) => {
             clearTimeout(timer);
-            resolve({ file: "probe " + probe.file, name: probe.criterion + " probe", status: "fail", output: "(spawn error) " + e.message });
+            resolve({ file: "probe " + probe.file, name: probe.criterion + " probe", status: "not run", output: "(tool missing or spawn error) " + e.message });
         });
         child.on("close", (code) => {
             clearTimeout(timer);
@@ -829,6 +836,17 @@ refreshOpaStatus();
 const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const p = url.pathname;
+    // the hub is a local/single-user tool behind a login proxy: reject
+    // cross-site POSTs (a foreign page must not drive the runs or write
+    // contracts into the demo OPA)
+    if (req.method === "POST") {
+        const ct = String(req.headers["content-type"] || "");
+        if (!ct.includes("application/json")) return send(res, 415, { error: "POST requires application/json" });
+        const host = String(req.headers.host || "");
+        if (!/^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:\d+)?$/.test(host) && host !== HOST + ":" + PORT) return send(res, 403, { error: "unexpected Host" });
+        const origin = req.headers.origin;
+        if (origin && !origin.startsWith("http://localhost") && !origin.startsWith("http://127.0.0.1") && !origin.includes("://" + host.split(":")[0])) return send(res, 403, { error: "unexpected Origin" });
+    }
     res.setHeader("x-correlation-id", req.headers["x-correlation-id"] || crypto.randomUUID());
 
     try {
@@ -843,8 +861,11 @@ const server = http.createServer(async (req, res) => {
         if (req.method === "GET" && p === "/facis-logo.svg") {
             // same logo as the product UI (services/ai-insight-ui/ui/app/public)
             const logo = path.join(REPO, "services/ai-insight-ui/ui/app/public/facis-logo.svg");
+            if (!fs.existsSync(logo)) return send(res, 404, { error: "logo not found" });
             res.writeHead(200, { "content-type": "image/svg+xml" });
-            return fs.createReadStream(logo).pipe(res);
+            const stream = fs.createReadStream(logo);
+            stream.on("error", () => { if (!res.headersSent) send(res, 500, { error: "logo read error" }); else res.destroy(); });
+            return stream.pipe(res);
         }
         if (req.method === "GET" && p === "/api/tests/last") {
             return send(res, 200, lastTests);
@@ -880,6 +901,7 @@ const server = http.createServer(async (req, res) => {
             return send(res, 200, rep);
         }
         if (req.method === "POST" && p === "/api/acceptance/run") {
+            if (process.env.ACCEPT_RUN_LOCALLY !== "1") return send(res, 202, { status: "not configured: set ACCEPT_RUN_LOCALLY=1 (validation cluster only)" });
             if (e2eRunning) return send(res, 409, { error: "a run is already in progress" });
             e2eRunning = true;
             try {

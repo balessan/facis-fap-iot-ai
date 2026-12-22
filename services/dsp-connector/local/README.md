@@ -195,14 +195,14 @@ Environment variables on the cluster:
 | `NEG_REPORT_DIR` | where the live suite writes `results.json` (default `ops/negative/.report`) |
 | `ACCEPT_REPORT` | where the combined acceptance report is stored |
 
-The "Run acceptance probes here" button on the CR01 page is always available and
+The "Run full acceptance here" button on the CR01 page is gated by `ACCEPT_RUN_LOCALLY=1` and
 runs the probes WHEREVER the hub runs: locally they target the local cluster
 (kind context, `http://127.0.0.1:...` endpoints), on the validation cluster the
 same probes target the client endpoints. Probe endpoints are configured with:
 
 | Variable | Used by | Local default | On the validation cluster |
 |---|---|---|---|
-| `KUBE_CONTEXT` / `NAMESPACE` | failover + ORCE probes | current kubectl context / `guard-local`, `facis` | client context and namespaces |
+| `PROBE_KUBE_CONTEXT` / `PROBE_NAMESPACE` | destructive probes (failover + ORCE) | required, no default / `hub-probes` | explicit client context and a dedicated probe namespace |
 | `E2E_BASE` | failover + e2e probe of the guard | `http://localhost:8444` | client guard URL |
 | `TLS_ENDPOINTS` or `NEG_TARGET` | TLS scan (NFR-ICAM-01) | derived from the local target file; plain-HTTP local endpoints are skipped | HTTPS client endpoints, all must answer TLS 1.3 |
 | `VERIFIER_BASE_URL` | k6 perf probe (NFR-ICAM-02) | `http://127.0.0.1:28083` | in-cluster verifier service URL |

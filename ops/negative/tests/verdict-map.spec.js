@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 const test = require("node:test");
 const assert = require("node:assert");
+const fs = require("fs");
+const path = require("path");
 const { VERDICT_STATUS } = require("../verdict-map.js");
 
+// the verdicts are read from negsuite/verdict.py, the single source of truth
+const verdictPy = fs.readFileSync(path.join(__dirname, "../negsuite/verdict.py"), "utf8");
+const verdicts = [...verdictPy.matchAll(/^([A-Z_]+) = "([^"]+)"$/gm)]
+  .filter(([, name]) => ["PASS", "FAIL", "OTHER_CONTROL", "GAP_CLOSED", "KNOWN_GAP", "SKIP", "NOT_WRITTEN", "RUN_ERROR"].includes(name))
+  .map(([, , value]) => value);
+
 test("every verdict of negsuite/verdict.py has a hub status", () => {
-  // keep in sync with ops/negative/negsuite/verdict.py
-  const verdicts = ["PASS", "FAIL", "OTHER CONTROL", "GAP CLOSED", "KNOWN GAP", "SKIP", "PLANNED", "ERROR"];
+  assert.ok(verdicts.length >= 8, "expected at least 8 verdicts, got " + verdicts.length);
   for (const v of verdicts) assert.ok(VERDICT_STATUS[v], "missing mapping for " + v);
 });
 
