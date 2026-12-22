@@ -50,9 +50,11 @@ participant roles never pass the user-facing packages.
 ## Decision log
 
 The guard's chart runs OPA with its decision log on the console (`policyEngine.decisionLog`).
-`bundle/system/log/mask.rego` keeps tokens, cookies and signed link queries out of it; of a gateway
-decision, only the correlation id, the path and the decision itself are logged.
-
+`bundle/system/log/mask.rego` keeps tokens, cookies and signed link queries out of it. Of a gateway
+decision, the log keeps: the request's method, scheme, host, port, path and correlation id; the
+addresses in `input.var` (server and client); OPA's own fields (`requested_by`, the decision id, the
+time); and the decision (`allow`, `reason`, `result`). The other policies are asked with claims
+only: organisation, roles, purpose and the resource, never a name or an email.
 ## Deployment data
 
 Who may vouch for which organisation, and which roles each application accepts, depend on the

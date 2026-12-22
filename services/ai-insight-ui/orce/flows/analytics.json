@@ -33,10 +33,54 @@
     "y": 360,
     "wires": [
       [
-        "fn_analytics_trino_fap"
+        "fn_analytics_service_token"
       ],
       [
         "link-response-analytics"
+      ]
+    ]
+  },
+  {
+    "id": "fn_analytics_service_token",
+    "type": "function",
+    "z": "tab_aiui_analytics",
+    "name": "the service's own token for the lakehouse",
+    "func": "// SPDX-License-Identifier: Apache-2.0\n// The service's own access token for the lakehouse (FR-IAM-008): no password, no client\n// secret, no key in the service. Embedded in the flows by embed.py; edit it here only.\n//   1. the pod's Kubernetes identity (a projected, short-lived token) opens a session in\n//      OpenBao, whose role lets this service sign with its own key and nothing else;\n//   2. OpenBao signs the key binding of a one-time presentation of the service's\n//      FapServiceCredential, addressed to the guard;\n//   3. the guard checks it and answers a token of a few minutes, kept until shortly\n//      before it expires. Its user is the service's DID: azp in a token of Keycloak,\n//      sub in one of the guard's own authorization server.\n// Settings: FACIS_SERVICE_TOKEN_URL (the guard's /guard/service/token),\n//   FACIS_SERVICE_CREDENTIAL_FILE (the SD-JWT VC; useless without the key),\n//   FACIS_SERVICE_BAO_ADDR, FACIS_SERVICE_BAO_ROLE, FACIS_SERVICE_KEY (<mount>/<key>),\n//   FACIS_SERVICE_K8S_TOKEN_FILE, FACIS_SERVICE_AUDIENCE (default facis-lakehouse).\n// libs: crypto, fs, url, httpmod (http), https.\n// Outputs: 1 = msg.trinoAuth = {access_token, user, expires_at, source};\n//          2 = no token: msg.serviceTokenError, and a 503 answer without details.\nconst setting = (k, d) => {\n    const v = String(env.get(k) || d || '').trim();\n    if (!v) throw new Error(k + ' is not set');\n    return v;\n};\nconst call = (what, target, method, headers, body) => new Promise((resolve, reject) => {\n    const u = new url.URL(target);\n    const r = (u.protocol === 'https:' ? https : httpmod).request(u, { method, headers }, (res) => {\n        let data = '';\n        res.on('data', (c) => { data += c; });\n        res.on('error', reject);\n        res.on('end', () => {\n            clearTimeout(timer);\n            let j = null;\n            try { j = JSON.parse(data); } catch (e) { j = null; }\n            // the status only: an answer can hold a token\n            if (res.statusCode !== 200 || !j) reject(new Error(what + ' answered HTTP ' + res.statusCode + (j && j.correlation_id ? ', correlation id ' + j.correlation_id : '')));\n            else resolve(j);\n        });\n    });\n    const timer = setTimeout(() => r.destroy(new Error(what + ' did not answer in 10 s')), 10000);\n    r.on('error', (e) => { clearTimeout(timer); reject(e); });\n    r.end(body);\n});\nconst b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');\n\n// the ID of the request that needs the token; the token is kept, so later requests don't show up\nconst cid = [msg._iamCorrelationId, msg._authCorrelationId].find((x) => /^[A-Za-z0-9._:-]{1,128}$/.test(String(x || ''))) || crypto.randomUUID();\nasync function obtain() {\n    const tokenUrl = setting('FACIS_SERVICE_TOKEN_URL');\n    const credential = fs.readFileSync(setting('FACIS_SERVICE_CREDENTIAL_FILE'), 'utf8').trim();\n    if (!/^[\\w-]+\\.[\\w-]+\\.[\\w-]+~([\\w-]+~)*$/.test(credential)) throw new Error('the credential file holds no SD-JWT VC');\n    const bao = setting('FACIS_SERVICE_BAO_ADDR').replace(/\\/+$/, '') + '/v1/';\n    const json = { 'content-type': 'application/json' };\n    const session = await call('OpenBao login', bao + 'auth/' + setting('FACIS_SERVICE_BAO_AUTH', 'kubernetes') + '/login', 'POST', json, JSON.stringify({\n        role: setting('FACIS_SERVICE_BAO_ROLE'), jwt: fs.readFileSync(setting('FACIS_SERVICE_K8S_TOKEN_FILE'), 'utf8').trim() }));\n    const key = setting('FACIS_SERVICE_KEY');\n    const at = key.lastIndexOf('/');\n    const input = b64u({ alg: 'ES256', typ: 'kb+jwt' }) + '.' + b64u({ aud: tokenUrl, iat: Math.floor(Date.now() / 1000), nonce: crypto.randomUUID(),\n        sd_hash: crypto.createHash('sha256').update(credential).digest('base64url') });\n    const signed = await call('OpenBao signature', bao + key.slice(0, at) + '/sign/' + key.slice(at + 1) + '/sha2-256', 'POST',\n        Object.assign({ 'x-vault-token': session.auth.client_token }, json), JSON.stringify({ input: Buffer.from(input).toString('base64'), marshaling_algorithm: 'jws' }));\n    const t = await call('the guard', tokenUrl, 'POST', { 'content-type': 'application/x-www-form-urlencoded', 'x-correlation-id': cid }, new url.URLSearchParams({\n        grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange', subject_token_type: 'urn:facis:token-type:sd-jwt-vc-presentation',\n        subject_token: credential + input + '.' + signed.data.signature.split(':').pop(), audience: setting('FACIS_SERVICE_AUDIENCE', 'facis-lakehouse') }).toString());\n    const claims = JSON.parse(Buffer.from(t.access_token.split('.')[1], 'base64url').toString('utf8'));\n    return { access_token: t.access_token, user: claims.lakehouse_user || claims.azp || claims.sub, expires_at: Number.isFinite(claims.exp) ? claims.exp * 1000 : Date.now() + 60000, source: 'fap_service_credential' };\n}\n\n(async () => {\n    try {\n        // one exchange at a time: calls that arrive meanwhile wait for the same token. A token\n        // is renewed 150 s before it expires: a Trino query (100 s at most) reuses it on every page.\n        let kept = global.get('facisServiceToken');\n        if (msg.trinoForceRefresh || !kept || (!kept.pending && kept.value.expires_at < Date.now() + 150000)) {\n            const pending = obtain();\n            kept = { pending };\n            global.set('facisServiceToken', kept);\n            try { kept.value = await pending; delete kept.pending; } catch (e) { global.set('facisServiceToken', null); throw e; }\n        }\n        msg.trinoAuth = Object.assign({}, kept.pending ? await kept.pending : kept.value);\n        node.send([msg, null]);\n    } catch (e) {\n        node.warn(JSON.stringify({ event: 'service.token', at: new Date().toISOString(), result: 'unavailable', correlationId: cid, reason: e.message }));\n        msg.serviceTokenError = e.message;\n        msg.statusCode = 503;\n        msg.headers = { 'Content-Type': 'application/json' };\n        msg.payload = { detail: 'the service has no access to the data source at the moment' };\n        node.send([null, msg]);\n    }\n})();\nreturn null;\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "crypto",
+        "module": "crypto"
+      },
+      {
+        "var": "fs",
+        "module": "fs"
+      },
+      {
+        "var": "url",
+        "module": "url"
+      },
+      {
+        "var": "httpmod",
+        "module": "http"
+      },
+      {
+        "var": "https",
+        "module": "https"
+      }
+    ],
+    "x": 610,
+    "y": 420,
+    "wires": [
+      [
+        "fn_analytics_trino_fap"
+      ],
+      [
+        "fn_analytics_trino_fap"
       ]
     ]
   },

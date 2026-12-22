@@ -132,8 +132,11 @@ extraIngress: []
 #    connect, on the store's port. Any other pod (a stranger) is denied: a
 #    policy that selects a pod denies every ingress no policy allows.
 #    `namespace` empty means wstack.namespace.
+#    Off by default: enabling it cuts off every caller not listed (Keycloak's
+#    NATS listener, PCM in another namespace, jobs, External Secrets), so it
+#    is enabled only once the real callers are listed in `extraCallers`.
 datastores:
-  enabled: true
+  enabled: false
   # Each store is a list entry: name, namespace, podLabels, port. A store
   # installed in another namespace than the W-Stack's needs its `namespace`
   # set: empty means the W-Stack namespace, and a policy created there for

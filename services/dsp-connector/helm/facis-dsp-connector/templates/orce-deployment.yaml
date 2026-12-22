@@ -37,6 +37,9 @@ spec:
         # and so does a changed secret value, when this chart renders the Secret
         checksum/secret: {{ include (print $.Template.BasePath "/orce-secret.yaml") . | sha256sum }}
         {{- end }}
+        {{- if .Values.dedicatedOrce.renderAdminSecret }}
+        checksum/admin-secret: {{ include (print $.Template.BasePath "/orce-admin-secret.yaml") . | sha256sum }}
+        {{- end }}
     spec:
       serviceAccountName: {{ include "facis-dsp-connector.serviceAccountName" . }}
       securityContext:
@@ -367,6 +370,12 @@ spec:
               readOnly: true
             - name: dsp-state
               mountPath: /data/dsp-state
+            - name: service-credential
+              mountPath: /etc/facis-service
+              readOnly: true
+            - name: service-identity
+              mountPath: /var/run/facis-service
+              readOnly: true
           livenessProbe:
             httpGet:
               path: /
@@ -395,6 +404,16 @@ spec:
         - name: dsp-state
           persistentVolumeClaim:
             claimName: {{ .Values.dspStatePvc.name }}
+        # The connector's FapServiceCredential (useless without its key, which stays in
+        # OpenBao) and the pod's own short-lived identity, valid for OpenBao only.
+        - name: service-credential
+          secret:
+            secretName: {{ required "dsp.serviceIdentity.credentialSecret is required (key credential)" .Values.dsp.serviceIdentity.credentialSecret }}
+        - name: service-identity
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken: { path: token, audience: {{ .Values.dsp.serviceIdentity.openbao.audience }}, expirationSeconds: 600 }
         - name: rdkafka-patch
           configMap:
             name: {{ .Values.dedicatedOrce.rdkafkaPatchConfigMap }}

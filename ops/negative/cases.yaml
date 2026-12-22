@@ -512,6 +512,9 @@ cases:
       - file: services/guard/orce/tests/flows/guard-login.spec.js
         test: "refusal: the login request is rejected at the authorization server"
     live: guard.refusal_rejected_at_hydra
+    gap:
+      reason: rejecting the login challenge at the authorization server breaks "start again" (the renew link reuses the challenge, which then answers 410), so the refusal is not propagated
+      owner: guard
 
   - id: NEG-GUARD-040
     title: Nested or repeated SD-JWT disclosures

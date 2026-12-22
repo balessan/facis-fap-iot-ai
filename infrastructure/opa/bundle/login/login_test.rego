@@ -88,3 +88,10 @@ test_login_deny_without_deployment_data if {
 	d.allow == false
 	d.reason == "credential issuer not trusted"
 }
+
+# a client deployed without allowed_purposes has no purpose restriction
+test_login_allow_when_client_has_no_allowed_purposes if {
+	d := allow with input as object.union(base, {"client_id": "legacy-app"})
+		with data.facis.login_config as object.union(config, {"clients": object.union(config.clients, {"legacy-app": {"allowed_roles": ["data_analyst"]}})})
+	d.allow == true
+}

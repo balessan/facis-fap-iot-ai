@@ -67,6 +67,8 @@ test('dsp-iam-prep keeps a caller id that looks like one, and replaces any other
     for (const bad of [undefined, '', 'a b', 'x'.repeat(65), 'a\n{"event":"forged"}', 'eyJhbGciOi~x']) {
         assert.match(await cid(bad), /^[0-9a-f-]{36}$/, String(bad));
     }
+});
+
 // --- TC-AUD-001 extension: the issuance, revocation and OPA decision events ---
 // carry the same correlation id (the full acceptance run additionally queries
 // Loki on the validation cluster).
@@ -124,4 +126,5 @@ test('OPA unreachable: the decision event still carries the correlation id (fail
     const events = eventsNamed(r, 'dsp.negotiation.decision');
     assert.equal(events.length, 1);
     assert.equal(events[0].correlationId, 'corr-audit-0013');
-    assert.equal(events[0].result, 'error');});
+    assert.equal(events[0].result, 'error');
+});

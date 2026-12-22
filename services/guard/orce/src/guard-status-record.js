@@ -39,12 +39,27 @@ if (!cfg || !cfg.ok || !a) return answer(503, { state: 'error' });
 if (msg.statusCode === 409 && msg.payload && typeof msg.payload === 'object' && msg.payload.status === cfg.verifier.rejectedStatus) {
     return refuse('presentation rejected by the verifier');
 }
-if (cfg.verifier.pendingCodes.includes(msg.statusCode)) return answer(200, { state: 'pending' });
+if (cfg.verifier.pendingCodes.includes(msg.statusCode)) {
+    if (a) { a.consecutiveErrors = 0; }
+    return answer(200, { state: 'pending' });
+}
 if (msg.statusCode !== 200 || !msg.payload || typeof msg.payload !== 'object') {
     node.log(JSON.stringify({ event: 'guard.verifier.error', at: new Date().toISOString(), correlationId: (msg._guard || {}).cid, step: 'record', http: msg.statusCode }));
-    // an unreachable or broken verifier record is a platform failure: an error,
-    // not pending (a genuinely empty record answers 404, handled above)
-    return answer(503, { state: 'error' });}
+    // no answer at all (connection refused, timeout): the verifier is
+    // unreachable, a platform failure answered as an error, not pending
+    // (a genuinely empty record answers 404, handled above)
+    if (typeof msg.statusCode !== 'number' || msg.statusCode < 500) {
+        return answer(503, { state: 'error' });
+    }
+    // a single 5xx does not end the login: the page keeps polling, and only
+    // consecutive 5xx answers answer an error
+    if (a) {
+        a.consecutiveErrors = (a.consecutiveErrors || 0) + 1;
+        flow.set('guardAttempts', attempts);
+        if (a.consecutiveErrors >= 3) return answer(503, { state: 'error' });
+    }
+    return answer(200, { state: 'pending' });
+}
 const rec = msg.payload;
 const eq = (x, y) => typeof x === 'string' && typeof y === 'string' && x.length === y.length &&
     crypto.timingSafeEqual(Buffer.from(x), Buffer.from(y));

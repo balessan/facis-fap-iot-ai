@@ -41,6 +41,13 @@ role_allowed(client, roles) if {
 	r in data.facis.login_config.clients[client].allowed_roles
 }
 
+# a client deployed without allowed_purposes has no purpose restriction
+# (upgrade path: the check is skipped, not failed, when the key is absent)
+purpose_allowed(client, purposes) if {
+	client_known(client)
+	not data.facis.login_config.clients[client].allowed_purposes
+}
+
 purpose_allowed(client, purposes) if {
 	client_known(client)
 	is_array(purposes)
