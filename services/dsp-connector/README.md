@@ -42,7 +42,7 @@ The identity settings, and a local check against a W-Stack, are in
 |----------|---------|----------|-------------|
 | `DSP_HMAC_SECRET` | — | **Yes** | Hex-encoded HMAC secret for signed URLs |
 | `DSP_DATA_API_BASE_URL` | `https://ai-insight.facis.cloud` | No | Base URL for data access endpoints |
-| `DSP_DEFAULT_TTL_SECONDS` | `3600` | No | Default signed URL validity period |
+| `DSP_DEFAULT_TTL_SECONDS` | `300` | No | Lifetime of signed URLs and Kafka access tokens; at most the 5-minute revocation bound (FR-IAM-005) |
 | `DSP_KAFKA_BOOTSTRAP` | `212.132.83.222:9093` | No | Kafka bootstrap (kafka-streaming topic creation + access objects) |
 | `DSP_IAM_ENFORCE` | `enforce` | No | `enforce` (verification mandatory, fail closed) or `off` (local evidence runs only) |
 | `DSP_IAM_AUDIENCE` | `https://fap-iotai.facis.cloud` | **Yes** | Comma-separated audiences accepted in presentations: this connector's public base URL |

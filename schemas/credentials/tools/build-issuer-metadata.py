@@ -22,8 +22,8 @@ import sys
 from pathlib import Path
 
 SCHEMAS = Path(__file__).resolve().parent.parent
-CONTEXT = "https://schemas.facis.example/v1/facis.context.jsonld"
-VCT_BASE = "https://schemas.facis.example/v1/vct"
+CONTEXT = "https://raw.githubusercontent.com/eclipse-xfsc/facis-fap-iot-ai/main/schemas/credentials/facis.context.jsonld"
+VCT_BASE = "https://raw.githubusercontent.com/eclipse-xfsc/facis-fap-iot-ai/main/schemas/credentials/vct"
 CREDENTIALS = {
     "FacisParticipantCredential": (
         "facis_participant_jwt",

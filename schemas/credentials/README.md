@@ -16,8 +16,11 @@ Draft 0.2.
 | `generated/issuer-credential-configurations.json` | OID4VCI `credential_configurations_supported`, generated from the schemas: do not edit by hand |
 | `tools/` | The validator and the generator |
 
-The `$id` host `schemas.facis.example` is a placeholder until the schemas have
-a published location.
+Each `$id` is the file's own address in this repository
+(`https://raw.githubusercontent.com/eclipse-xfsc/facis-fap-iot-ai/main/schemas/credentials/<file>`),
+so it resolves once merged on `main`. The `vct` of a deployed SD-JWT VC is the issuer's own
+type address (`https://<tenant host>/api/schema/<type>`), set at deployment with
+`build-issuer-metadata.py --vct-base`; the default in the generated file uses the repository base.
 
 ## Checks
 
