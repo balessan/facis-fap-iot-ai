@@ -26,7 +26,7 @@ Feature: Participants prove their identity with a credential
   @gate @FR-IAM-002 @TC-DCP-001
   Scenario: A claim changed on the way
     Given the recorded results of "tampered"
-    Then 3 or more checks "changed|added: refused" passed
+    Then 3 or more checks "(changed|added): refused" passed
     And 1 or more checks "accepted \(control\)" passed
 
   @gate @FR-IAM-002 @TC-DCP-001

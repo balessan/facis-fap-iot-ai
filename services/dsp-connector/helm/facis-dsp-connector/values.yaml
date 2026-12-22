@@ -104,8 +104,10 @@ dsp:
   # (no Ingress rule, no DNS record for that host), which meant every
   # signed pull URL pointed nowhere reachable until this fix (NF-2).
   dataApiBaseUrl: https://fap-iotai.facis.cloud
-  # -- Lifetime of signed URLs and Kafka access tokens (seconds). At most the 5-minute
-  #    revocation bound of FR-IAM-005, so no link outlives a revoked credential longer.
+  # -- Lifetime of signed pull URLs (seconds). At most the 5-minute revocation bound of
+  #    FR-IAM-005, so no pull link outlives a revoked credential longer. A Kafka transfer
+  #    gets this as its expiresAt, but nothing enforces it there: its topic and mTLS
+  #    access stay until the transfer is terminated.
   defaultTtlSeconds: 300
   # -- Kafka bootstrap for kafka-streaming transfers (NF-3): dsp-tx-kafka-admin
   #    creates/deletes per-transfer topics here via mTLS AdminClient, and the

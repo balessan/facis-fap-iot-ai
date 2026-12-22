@@ -6,7 +6,7 @@ Feature: One policy decides on data
     Given the recorded results of "lake"
     Then 2 or more checks "every column, prices and costs included" passed
     And 2 or more checks "only the columns of the role" passed
-    And 2 or more checks "only the first half of 2026|only since October" passed
+    And 2 or more checks "(only the first half of 2026|only since October)" passed
     And 5 or more checks "refused" passed
 
   @gate @FR-DL-011 @TC-GOV-001
@@ -47,7 +47,7 @@ Feature: One policy decides on data
   @FR-IAM-009 @TC-AI-003
   Scenario: One policy engine and one bundle
     Given the recorded results of "config"
-    Then 4 or more checks "asks? the same|policy engine of the guard" passed
+    Then 4 or more checks "(asks? the same|policy engine of the guard)" passed
     And 1 or more checks "one bundle holds the rules" passed
 
   @FR-IAM-010 @TC-AUD-001
