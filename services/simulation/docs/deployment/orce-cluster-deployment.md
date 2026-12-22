@@ -284,14 +284,19 @@ kubectl -n orce wait --for=condition=complete job/orce-build --timeout=600s
 
 ```bash
 kubectl -n orce create secret generic orce-secrets \
-    --from-literal=credential-secret='<RANDOM_32_CHAR_STRING>' \
-    --from-literal=trino-user='admin' \
-    --from-literal=trino-password='<TRINO_PASSWORD>' \
-    --from-literal=oidc-client-secret='<KEYCLOAK_CLIENT_SECRET>' \
+    --from-file=credential-secret=<file holding 32 random characters> \
+    --dry-run=client -o yaml | kubectl apply -f -
+# the AI Insight service's FapServiceCredential, issued by the organisation's issuer
+kubectl -n orce create secret generic orce-ai-insight-credential \
+    --from-file=credential=<file holding the credential> \
     --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-Replace `<placeholders>` with actual credentials provided by the infrastructure team.
+No Trino password and no client secret: the AI Insight flows log in with that credential
+([`services/service-identity`](../../../service-identity/README.md)). Before applying
+`orce-deployment.yaml`, fill in ConfigMap `orce-service-identity` (the guard's token URL,
+OpenBao's address, role and key) and bind the OpenBao role to ServiceAccount
+`orce-ai-insight` in namespace `orce`.
 
 ### 4.3 Deploy ORCE
 

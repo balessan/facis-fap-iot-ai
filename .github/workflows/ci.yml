@@ -126,6 +126,9 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Service identity — the flows embed the shared token code
+        run: python3 services/service-identity/embed.py --check
+
       - name: DSP Connector — install dev deps (jose, jsonld)
         working-directory: services/dsp-connector/orce/tests
         run: npm install --include=dev

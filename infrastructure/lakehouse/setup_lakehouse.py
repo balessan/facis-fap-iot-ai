@@ -28,18 +28,18 @@ from __future__ import annotations
 
 import argparse
 import base64
-import getpass
+import hashlib
 import json
 import logging
 import os
 import sys
-import urllib3
+import time
+import uuid
+from pathlib import Path
 
 import requests
 import trino
 from tabulate import tabulate
-
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("setup_lakehouse")
@@ -48,7 +48,6 @@ logger = logging.getLogger("setup_lakehouse")
 # Constants
 # ---------------------------------------------------------------------------
 
-DEFAULT_KEYCLOAK_URL = "https://identity.facis.cloud/realms/facis"
 DEFAULT_TRINO_HOST = "212.132.83.150"
 DEFAULT_TRINO_PORT = 8443
 DEFAULT_CATALOG = "fap-iotai-stackable"
@@ -77,51 +76,81 @@ TOPIC_TABLE_MAP = {
 # ---------------------------------------------------------------------------
 
 
-def get_oidc_token(keycloak_url: str, username: str, password: str, client_secret: str) -> str:
-    resp = requests.post(
-        f"{keycloak_url}/protocol/openid-connect/token",
-        data={
-            "client_id": "OIDC",
-            "client_secret": client_secret,
-            "username": username,
-            "password": password,
-            "grant_type": "password",
-            "scope": "openid",
-        },
-        verify=False,
-        timeout=15,
-    )
+def _post(what: str, url: str, **kw) -> dict:
+    resp = requests.post(url, timeout=15, **kw)
     if not resp.ok:
-        logger.error(f"OIDC token request failed ({resp.status_code}): {resp.text}")
-        sys.exit(1)
-    token = resp.json()["access_token"]
-    payload = token.split(".")[1] + "=="
-    claims = json.loads(base64.b64decode(payload))
-    logger.info(f"Authenticated as: {claims.get('preferred_username', 'unknown')}")
-    return token
+        # the status only: an answer can hold a token
+        raise RuntimeError(f"{what} answered HTTP {resp.status_code}")
+    return resp.json()
+
+
+def _b64u(value: dict) -> str:
+    return base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=").decode()
+
+
+def get_service_token() -> str:
+    """The job's own short-lived token (FR-IAM-008): no password, no client secret, no key.
+
+    The pod's Kubernetes identity opens an OpenBao session that may sign with this
+    service's key only; OpenBao signs a one-time presentation of the service's
+    FapServiceCredential; the guard exchanges it for a token of a few minutes. The same
+    exchange as services/service-identity/service-token.js, same settings.
+    """
+    def setting(name: str, default: str | None = None) -> str:
+        value = os.getenv(name) or default
+        if not value:
+            sys.exit(f"{name} is not set")
+        return value
+
+    token_url = setting("FACIS_SERVICE_TOKEN_URL")
+    credential = Path(setting("FACIS_SERVICE_CREDENTIAL_FILE")).read_text().strip()
+    bao = setting("FACIS_SERVICE_BAO_ADDR").rstrip("/") + "/v1"
+    session = _post("OpenBao login", f"{bao}/auth/{setting('FACIS_SERVICE_BAO_AUTH', 'kubernetes')}/login", json={
+        "role": setting("FACIS_SERVICE_BAO_ROLE"),
+        "jwt": Path(setting("FACIS_SERVICE_K8S_TOKEN_FILE")).read_text().strip()})
+    mount, key = setting("FACIS_SERVICE_KEY").rsplit("/", 1)
+    digest = base64.urlsafe_b64encode(hashlib.sha256(credential.encode()).digest()).rstrip(b"=").decode()
+    signing_input = _b64u({"alg": "ES256", "typ": "kb+jwt"}) + "." + _b64u(
+        {"aud": token_url, "iat": int(time.time()), "nonce": str(uuid.uuid4()), "sd_hash": digest})
+    signed = _post("OpenBao signature", f"{bao}/{mount}/sign/{key}/sha2-256",
+                   headers={"X-Vault-Token": session["auth"]["client_token"]},
+                   json={"input": base64.b64encode(signing_input.encode()).decode(), "marshaling_algorithm": "jws"})
+    answer = _post("The guard", token_url, data={
+        "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+        "subject_token_type": "urn:facis:token-type:sd-jwt-vc-presentation",
+        "subject_token": f"{credential}{signing_input}.{signed['data']['signature'].rsplit(':', 1)[1]}",
+        "audience": setting("FACIS_SERVICE_AUDIENCE", "facis-lakehouse")})
+    return answer["access_token"]
+
+
+def _subject(token: str) -> str:
+    # who asks, as Trino's principal-field says it: lakehouse_user where Trino asks the
+    # policy engine, else the service's DID (azp in a token of Keycloak, sub in the guard's)
+    claims = json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
+    return claims.get("lakehouse_user") or claims.get("azp") or claims["sub"]
 
 
 def connect_trino(host: str, port: int, token: str, catalog: str) -> trino.dbapi.Connection:
-    payload = token.split(".")[1] + "=="
-    username = json.loads(base64.b64decode(payload)).get("preferred_username", "trino")
+    user = _subject(token)
     conn = trino.dbapi.connect(
         host=host,
         port=port,
-        user=username,
+        user=user,
         catalog=catalog,
         auth=trino.auth.JWTAuthentication(token),
         http_scheme="https",
-        verify=False,
+        # the lakehouse's own CA; a token never goes to a server that is not checked
+        verify=os.getenv("FACIS_TRINO_CA_FILE") or True,
     )
-    logger.info(f"Connected to Trino at {host}:{port}")
+    logger.info(f"Connected to Trino at {host}:{port} as {user}")
     return conn
 
 
 class AuthRefreshingSession:
-    """Trino connection wrapper that auto-refreshes the OIDC token on 401.
+    """Trino connection wrapper that fetches a new service token on 401.
 
     The materialize_silver / materialize_gold scripts run long enough during
-    backlog catch-up that the Keycloak access token (default 5 min TTL)
+    backlog catch-up that the service token (5 minutes)
     expires mid-run. The previous behaviour was to die with
     `trino.exceptions.HttpError: error 401: Invalid credentials` and let
     the next cron tick try again — leaving the silver→gold pipeline stuck
@@ -137,25 +166,15 @@ class AuthRefreshingSession:
         host: str,
         port: int,
         catalog: str,
-        keycloak_url: str,
-        username: str,
-        password: str,
-        client_secret: str,
     ) -> None:
         self._host = host
         self._port = port
         self._catalog = catalog
-        self._keycloak_url = keycloak_url
-        self._username = username
-        self._password = password
-        self._client_secret = client_secret
         self.conn: trino.dbapi.Connection | None = None
         self._refresh()
 
     def _refresh(self) -> None:
-        token = get_oidc_token(
-            self._keycloak_url, self._username, self._password, self._client_secret
-        )
+        token = get_service_token()
         self.conn = connect_trino(self._host, self._port, token, self._catalog)
 
     def execute(self, sql: str, params: tuple | None = None) -> list:
@@ -163,7 +182,7 @@ class AuthRefreshingSession:
             return self._execute_once(sql, params)
         except Exception as e:
             if _is_trino_401(e):
-                logger.info("Trino 401 — refreshing OIDC token and retrying once")
+                logger.info("Trino 401 — fetching a new service token and retrying once")
                 self._refresh()
                 return self._execute_once(sql, params)
             raise
@@ -1068,21 +1087,16 @@ def load_env_file(path: str) -> None:
     logger.info(f"Loaded credentials from {path}")
 
 
-def resolve_credentials(args: argparse.Namespace) -> tuple[str, str, str, str, str, int, str, str]:
+def resolve_connection(args: argparse.Namespace) -> tuple[str, int, str, str]:
+    """Where the lakehouse is. How the job logs in is get_service_token()'s business."""
     if args.env_file:
         load_env_file(args.env_file)
-
-    keycloak_url = os.getenv("FACIS_KEYCLOAK_URL", DEFAULT_KEYCLOAK_URL)
-    trino_host = os.getenv("FACIS_TRINO_HOST", DEFAULT_TRINO_HOST)
-    trino_port = int(os.getenv("FACIS_TRINO_PORT", str(DEFAULT_TRINO_PORT)))
-    catalog = args.catalog or os.getenv("FACIS_TRINO_CATALOG", DEFAULT_CATALOG)
-    s3_bucket = args.s3_bucket or os.getenv("FACIS_S3_BUCKET", DEFAULT_S3_BUCKET)
-
-    username = os.getenv("FACIS_OIDC_USERNAME") or input("OIDC username: ")
-    password = os.getenv("FACIS_OIDC_PASSWORD") or getpass.getpass("OIDC password: ")
-    client_secret = os.getenv("FACIS_OIDC_CLIENT_SECRET") or getpass.getpass("OIDC client secret: ")
-
-    return username, password, client_secret, keycloak_url, trino_host, trino_port, catalog, s3_bucket
+    return (
+        os.getenv("FACIS_TRINO_HOST", DEFAULT_TRINO_HOST),
+        int(os.getenv("FACIS_TRINO_PORT", str(DEFAULT_TRINO_PORT))),
+        args.catalog or os.getenv("FACIS_TRINO_CATALOG", DEFAULT_CATALOG),
+        args.s3_bucket or os.getenv("FACIS_S3_BUCKET", DEFAULT_S3_BUCKET),
+    )
 
 
 def parse_args() -> argparse.Namespace:
@@ -1105,11 +1119,9 @@ def main() -> None:
     print("  Bronze tables + Silver views + Gold views")
     print("=" * 72)
 
-    username, password, client_secret, keycloak_url, trino_host, trino_port, catalog, s3_bucket = (
-        resolve_credentials(args)
-    )
+    trino_host, trino_port, catalog, s3_bucket = resolve_connection(args)
 
-    token = get_oidc_token(keycloak_url, username, password, client_secret)
+    token = get_service_token()
     conn = connect_trino(trino_host, trino_port, token, catalog)
 
     if args.add_bronze_table:

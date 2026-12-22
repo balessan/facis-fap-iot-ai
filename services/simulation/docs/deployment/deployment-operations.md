@@ -184,7 +184,7 @@ them from the repo root. Their Python deps come from the simulation package's
 
 ### 6.1 Create Bronze/Silver/Gold Schemas
 
-The `setup_lakehouse.py` script authenticates via Keycloak OIDC and creates all Trino objects:
+The `setup_lakehouse.py` script logs in with the lakehouse jobs' FapServiceCredential ([Running a tool by hand](../../../../infrastructure/lakehouse/README.md#running-a-tool-by-hand)) and creates all Trino objects:
 
 ```bash
 # Create all schemas, tables, and views (24 objects total)

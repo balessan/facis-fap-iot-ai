@@ -1,10 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Guard: wallet login for the web applications
 
-The guard is the OAuth2 / OpenID Connect authorization server of the FAP IoT & AI web
-applications. A user logs in by presenting a role credential from a wallet (OID4VP); the W-Stack
-credential verifier checks the presentation, the policy engine decides, and the guard issues
-short-lived tokens with the verified claims. See
+The guard is the wallet login of the FAP IoT & AI. A user logs in by presenting a role credential
+from a wallet (OID4VP); the W-Stack credential verifier checks the presentation, the policy engine
+decides, and the guard passes the verified claims to Keycloak, which issues the tokens. See
 [the target architecture](../../docs/architecture/icam-target-architecture.md), §4 and §5.
 
 | Part | What it is | Where |
@@ -14,8 +13,10 @@ short-lived tokens with the verified claims. See
 | Policy engine | OPA serving `infrastructure/opa/bundle` (package `facis.login`) plus the deployment data | `helm/facis-guard` |
 | Local test setup | Stub verifier, edge proxy, install script, end-to-end check | `local/` |
 
-The applications take their tokens from the guard, or from Keycloak with the guard as its wallet
-login (Keycloak mode): [docs/keycloak-broker.md](docs/keycloak-broker.md).
+In the reference deployment the applications and services take their tokens from Keycloak, with
+the guard as its only login: [docs/keycloak-broker.md](docs/keycloak-broker.md). Without Keycloak
+they can take them from the guard's own authorization server; the sections below describe that
+server, which Keycloak uses in the same way.
 
 ## How a login works
 
@@ -132,7 +133,8 @@ creates a presentation request differs. `loginProvider.verifier.api` selects it:
    Insight: `AI_INSIGHT_AUTH__ISSUER=<publicUrl>/`, `AI_INSIGHT_AUTH__JWKS_URL=<publicUrl>/.well-known/jwks.json`,
    `AI_INSIGHT_AUTH__ROLES_CLAIM=roles`, `AI_INSIGHT_AUTH__AUDIENCE` = the client's audience.
 
-The ingress routes only `/oauth2/`, `/.well-known/`, `/userinfo` and the login pages. The
+The ingress routes only `/oauth2/`, `/.well-known/`, `/userinfo`, the login pages and, when
+`serviceLogin.enabled`, `/guard/service/token`. The
 authorization server's admin API, the lockout endpoints and the policy engine stay inside the
 cluster, and network policies restrict who reaches them.
 

@@ -129,11 +129,7 @@ ai-insight-ui/
 | Variable | Default | Description |
 |---|---|---|
 | `AI_INSIGHT_BASE_URL` | `http://ai-insight-service:8080` | AI Insight Service endpoint |
-| `FACIS_KEYCLOAK_URL` | `https://identity.facis.cloud/.../token` | Keycloak token endpoint |
-| `FACIS_OIDC_CLIENT_ID` | `trino` | OIDC client for Trino |
-| `FACIS_OIDC_CLIENT_SECRET` | — | OIDC client secret |
-| `FACIS_TRINO_USER` | `admin` | Trino username |
-| `FACIS_TRINO_PASSWORD` | — | Trino password |
+| `FACIS_SERVICE_*` | — | The service's own login to Trino, no password (`services/service-identity/README.md`) |
 | `FACIS_TRINO_HOST` | `212.132.83.150` | Trino coordinator host |
 | `FACIS_TRINO_PORT` | `8443` | Trino coordinator port |
 | `FACIS_OPENAI_API_KEY` | — | OpenAI API key |

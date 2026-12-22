@@ -197,11 +197,14 @@ Stored in `Secret/facis-ai-insight-secrets` (mounted via `envFrom`):
 | `AI_INSIGHT_LLM__MODEL`                 | `meta-llama/Llama-3.3-70B-Instruct` (or alternate)                   |
 | `AI_INSIGHT_LLM__CHAT_COMPLETIONS_URL`  | `https://api.openai.com/v1/chat/completions`    |
 | `AI_INSIGHT_TRINO__HOST`                | `212.132.83.150`                                |
-| `AI_INSIGHT_TRINO__USER`                | **MUST equal the OIDC username** (else `Access Denied: cannot impersonate`). For us = `test`. |
-| `AI_INSIGHT_TRINO__OIDC_USERNAME`       | `test`                                          |
-| `AI_INSIGHT_TRINO__OIDC_VERIFY`         | `false` (Alpine image lacks Stackable CA chain) |
 | `AI_INSIGHT_TRINO__CATALOG`             | `fap-iotai-stackable`                           |
 | `AI_INSIGHT_TRINO__TARGET_SCHEMA`       | `gold`                                          |
+
+The flows log in to Trino with the AI Insight service's FapServiceCredential, not with a
+user name and password: Secret `orce-ai-insight-credential`, ServiceAccount `orce-ai-insight` and
+ConfigMap `orce-service-identity` in `services/simulation/k8s/orce/orce-deployment.yaml`
+([`services/service-identity`](../../../service-identity/README.md)). Trino's certificate is
+checked against the Stackable CA (`NODE_EXTRA_CA_CERTS`).
 | `KEYCLOAK_ADMIN_USER` / `_PASSWORD` / `_URL` / `_REALM` | for `tab_aiui_admin` flow's Keycloak proxy. Must be a master-realm admin. |
 
 Stored in `Secret/facis-dsp-secrets`:

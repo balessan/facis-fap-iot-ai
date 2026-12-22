@@ -141,7 +141,7 @@
 | **ORCE** | Kafka | TCP | 9092 | Subscribe to topics; produce to output topics (custom flows) |
 | **ORCE** | AI Insight Service | HTTP | 8080 | Structured insight requests (energy-summary, anomaly-report, city-status) |
 | **ORCE** | Trino | HTTPS | 8443 | SQL queries with OIDC Bearer tokens (Tab 3: Trino Query flow) |
-| **ORCE** | Keycloak | HTTPS | 443 | OIDC token endpoint for Trino service-account authentication |
+| **ORCE** | Guard | HTTPS | 443 | Service token for Trino (`/guard/service/token`) |
 | **ORCE** | LLM API | HTTPS | 443 | Freeform AI queries to OpenAI, Claude (Anthropic), or custom LLM endpoints |
 | **NiFi** | Kafka | TCP | 9092 | Consume from `simulation.telemetry`, `simulation.events` topics |
 | **NiFi** | S3/MinIO | HTTP | 9000 | Write Bronze and Silver Iceberg tables |
@@ -152,7 +152,7 @@
 | **AI Insight UI (Vue.js in ORCE)** | ORCE (WebSocket) | WS/WSS | 1880 | UIBuilder client-server messaging (UIBUILDER protocol) |
 | **AI Insight UI (ORCE flows)** | AI Insight Service | HTTP | 8080 | Request structured insights (energy-summary, anomaly-report, city-status) |
 | **AI Insight UI (ORCE flows)** | Trino | HTTPS | 8443 | Direct KPI queries with Keycloak OIDC tokens |
-| **AI Insight UI (ORCE flows)** | Keycloak | HTTPS | 443 | OIDC password-grant token exchange for Trino auth |
+| **AI Insight UI (ORCE flows)** | Guard | HTTPS | 443 | Service token for Trino (`/guard/service/token`) |
 | **AI Insight UI (ORCE flows)** | LLM API | HTTPS | 443 | Freeform LLM queries (OpenAI, Claude, custom) |
 
 ---
@@ -186,11 +186,7 @@ These environment variables **MUST match across services** for end-to-end commun
 | **Trino Port** | — | `AI_INSIGHT_TRINO__PORT` | `FACIS_TRINO_PORT` | Default: `8080` (dev) or `8443` (cluster HTTPS). Must match. |
 | **Trino Catalog** | — | `AI_INSIGHT_TRINO__CATALOG` | — | Hardcoded in ORCE flows as `hive` or `iceberg`. Verify against actual Trino setup. |
 | **Trino Schema** | — | `AI_INSIGHT_TRINO__TARGET_SCHEMA` | — | Default: `gold`. Hardcoded in ORCE flows. Must exist in Trino. |
-| **Keycloak URL** | — | `AI_INSIGHT_TRINO__OIDC_TOKEN_URL` | `FACIS_KEYCLOAK_URL` | Both use for OIDC password-grant token exchange. Example: `https://identity.facis.cloud/realms/facis/protocol/openid-connect/token`. |
-| **Keycloak Client ID** | — | `AI_INSIGHT_TRINO__OIDC_CLIENT_ID` | `FACIS_OIDC_CLIENT_ID` | Must be registered in Keycloak with `password` grant enabled. Default: `trino`. |
-| **Keycloak Client Secret** | — | `AI_INSIGHT_TRINO__OIDC_CLIENT_SECRET` | `FACIS_OIDC_CLIENT_SECRET` | Sensitive; obtain from DevOps. Same secret on both services. |
-| **Trino Username (OIDC)** | — | `AI_INSIGHT_TRINO__OIDC_USERNAME` | `FACIS_TRINO_USER` | Service account for password-grant flow (e.g., `admin` or `facis-service`). |
-| **Trino Password (OIDC)** | — | `AI_INSIGHT_TRINO__OIDC_PASSWORD` | `FACIS_TRINO_PASSWORD` | Service account password. Keep secure. |
+| **Trino login** | — | `FACIS_SERVICE_*` | `FACIS_SERVICE_*` | Each service's own `FapServiceCredential`, no password: `services/service-identity/README.md`. |
 | **AI Insight Service URL** | — | — | `AI_INSIGHT_BASE_URL` | ORCE uses to call AI Insight Service. Default: `http://ai-insight-service:8080` (cluster) or `http://localhost:8080` (local dev). |
 | **OpenAI API Key** | — | — | `FACIS_OPENAI_API_KEY` | For Tab 2 (LLM Router) OpenAI path. Optional if only using Claude or custom LLM. |
 | **OpenAI Model** | — | — | `FACIS_OPENAI_MODEL` | Default: `gpt-4.1-mini`. Must be available in your OpenAI account. |
@@ -332,7 +328,7 @@ Open the browser dashboard (`http://localhost:1880/aiInsight/`) and:
 | Simulation not producing Kafka data | Kafka topic is empty; Simulation health returns 500 | Check Simulation logs; verify `SIMULATOR_KAFKA__BOOTSTRAP_SERVERS` matches Kafka brokers |
 | NiFi processors failing | NiFi UI shows errors; queue has backlog | Check NiFi logs for schema mismatches; verify MinIO credentials |
 | Trino returns no results | Gold views are empty or schema mismatch | Verify data flowed to Bronze/Silver; confirm table names match config |
-| AI Insight Service 401 errors | Trino rejects queries | Check Keycloak token endpoint; verify OIDC credentials |
+| AI Insight Service 401 errors | Trino rejects queries | Check the service login (`services/service-identity/README.md`) |
 | ORCE flows not triggering | UIBuilder doesn't send messages | Check ORCE logs; verify `AI_INSIGHT_BASE_URL` environment variable |
 | Browser UI shows blank dashboard | WebSocket connection failed; console errors | Check ORCE is running; verify network connectivity to ORCE port 1880 |
 

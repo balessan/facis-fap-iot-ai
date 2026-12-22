@@ -38,6 +38,26 @@ Then run any tool from the repo root, e.g.:
 python infrastructure/lakehouse/setup_lakehouse.py --env-file .env.cluster
 ```
 
+### Running a tool by hand
+
+`setup_lakehouse.py`, `validate_lakehouse.py` and `check_silver_merge.py` log in like the
+CronJobs, with the lakehouse jobs' FapServiceCredential (no Trino password, no Keycloak
+password; [`services/service-identity`](../../services/service-identity/README.md)). From a
+workstation, give them the same identity for a few minutes:
+
+```bash
+D=$(mktemp -d)   # private files, removed afterwards
+kubectl -n stackable get secret facis-service-lakehouse-jobs-org-a -o jsonpath='{.data.credential}' | base64 -d > "$D/credential"
+kubectl -n stackable create token facis-lakehouse-jobs --audience=openbao --duration=10m > "$D/k8s-token"
+kubectl -n security port-forward svc/openbao 8200:8200 &   # OpenBao, if it isn't reachable
+```
+
+Then put in `.env.cluster`: `FACIS_SERVICE_CREDENTIAL_FILE=$D/credential`,
+`FACIS_SERVICE_K8S_TOKEN_FILE=$D/k8s-token`, `FACIS_SERVICE_BAO_ADDR=http://127.0.0.1:8200`,
+and `FACIS_SERVICE_TOKEN_URL`, `FACIS_SERVICE_BAO_ROLE` and `FACIS_SERVICE_KEY` as in ConfigMap
+`facis-lakehouse-service-identity`. The NiFi setup scripts (`setup_nifi*.py`) still use the
+password settings of `.env.cluster.example`.
+
 ## Materializer CronJobs
 
 The CronJob manifests in this directory are the **single source of truth** for
@@ -59,9 +79,9 @@ kubectl create configmap facis-gold-scripts \
   --from-file=setup_lakehouse.py=infrastructure/lakehouse/setup_lakehouse.py \
   -n stackable
 
-# Shared credentials for both CronJobs:
-kubectl create secret generic facis-lakehouse-credentials \
-  --from-env-file=.env.cluster -n stackable
+# The jobs log in to Trino with their own FapServiceCredential, no password: the
+# ConfigMap facis-lakehouse-service-identity and the credential's Secret, see
+# services/service-identity/README.md
 
 kubectl apply -f infrastructure/lakehouse/silver-materializer-cronjob.yaml
 kubectl apply -f infrastructure/lakehouse/gold-materializer-cronjob.yaml

@@ -127,6 +127,10 @@ describe('connector wiring', () => {
                     kafkaBrokers: closed,
                     trino: { url: 'http://' + closed },
                     pg: { password: 'wiring' },
+                    serviceIdentity: {
+                        tokenUrl: 'https://guard.test/guard/service/token', credentialSecret: 'wiring',
+                        openbao: { address: 'http://' + closed, role: 'wiring', key: 'transit/wiring' }
+                    },
                     iam: {
                         adminToken: ADMIN,
                         audience: fx.CONNECTOR_AUD,

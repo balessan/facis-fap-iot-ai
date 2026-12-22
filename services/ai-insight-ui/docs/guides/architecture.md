@@ -76,7 +76,7 @@ The UI supports two distinct interaction patterns for user queries:
 2. Frontend sends `{ topic: 'llm.freeform', userMessage: '...', history: [...] }` via UIBUILDER
 3. **Tab 0 (UI Routing)** routes to **Tab 3 (Trino Query)** then **Tab 2 (LLM Router)**
 4. **Tab 3** executes Trino query to fetch Gold Layer context:
-   - Acquires OIDC token via Keycloak password grant
+   - Gets the service's own token from the guard
    - Executes: `SELECT * FROM gold.net_grid_hourly LIMIT 24` (or similar)
    - Formats tabular results as markdown (e.g., `| timestamp | power_kw |\n|---|---|\n|...`)
 5. **Tab 2** injects Trino data into LLM prompt:
@@ -100,8 +100,8 @@ The UI supports two distinct interaction patterns for user queries:
 |---|---|---|---|
 | **0** | UI | Message routing by topic; session merge. Receives from browser, routes to 1/2/3, merges responses, returns to browser. | UIBUILDER in/out, switch by topic, merge session |
 | **1** | AI Insight Proxy | HTTP POST to AI Insight Service. Builds request, calls `/api/v1/insights/{promptId}`, parses JSON response, formats for UI. | http request, JSON parse, response formatter |
-| **2** | LLM Router | Multi-provider LLM routing & prompt injection. Builds LLM-specific request body, routes by provider, normalizes response schema. | Keycloak token (for Trino context), switch provider, function nodes for schema normalization |
-| **3** | Trino Query | Direct Trino queries via OIDC. Acquires Keycloak token, executes SQL, formats results as markdown context. | Keycloak token request, Trino HTTP client, SQL formatter |
+| **2** | LLM Router | Multi-provider LLM routing & prompt injection. Builds LLM-specific request body, routes by provider, normalizes response schema. | Service token (for Trino context), switch provider, function nodes for schema normalization |
+| **3** | Trino Query | Direct Trino queries. Gets a service token from the guard, executes SQL, formats results as markdown context. | Service token request, Trino HTTP client, SQL formatter |
 | **4** | Session Context | Session lifecycle (socketId key) and conversation history. Tracks connection time, merges session context into responses. | Session init, context accumulation, cleanup |
 
 For detailed flow diagrams and cross-tab wiring, see `docs/flow-architecture.md`.

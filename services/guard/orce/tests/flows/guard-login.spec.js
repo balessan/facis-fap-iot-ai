@@ -595,13 +595,13 @@ test('consent: first-party client gets the verified claims in its tokens, withou
     let r = await run(c, 'guard-consent-start', req({ consent_challenge: 'cons-1' }));
     const m = r.result[0];
     m.statusCode = 200;
-    m.payload = { client: { client_id: 'facis-ai-insight-ui' }, requested_scope: ['openid'], requested_access_token_audience: ['facis-ai-insight'],
+    m.payload = { subject: HOLDER, client: { client_id: 'facis-ai-insight-ui' }, requested_scope: ['openid'], requested_access_token_audience: ['facis-ai-insight'],
         context: { claims: { org_did: ORG, roles: ['data_analyst'], purpose: ['analytics'] }, display: { name: 'Test Person' } } };
     r = await run(c, 'guard-consent-accept', m);
     const acc = r.result[0];
     assert.ok(acc.url.endsWith('/consent/accept?consent_challenge=cons-1'));
     const body = JSON.parse(acc.payload);
-    deq(body.session.access_token, { org_did: ORG, roles: ['data_analyst'], purpose: ['analytics'] });
+    deq(body.session.access_token, { org_did: ORG, roles: ['data_analyst'], purpose: ['analytics'], lakehouse_user: `${HOLDER}|${ORG}|data_analyst|analytics` });
     assert.equal(body.session.id_token.name, 'Test Person');
     assert.equal(body.session.access_token.name, undefined, 'display claims stay out of the access token');
     deq(body.grant_access_token_audience, ['facis-ai-insight']);
@@ -610,6 +610,15 @@ test('consent: first-party client gets the verified claims in its tokens, withou
     r = await run(c, 'guard-redirect', acc);
     assert.equal(r.result[0].statusCode, 302);
     assert.equal(r.result[0].headers.location, 'https://app.example.org/cb?code=x');
+});
+
+test('consent: a value that holds a separator gives no lakehouse user: it would read as another role', async () => {
+    const c = await configured();
+    for (const claims of [{ org_did: ORG, roles: ['data_analyst,administrator'], purpose: ['analytics'] }, { org_did: ORG, roles: ['data_analyst|x'], purpose: ['analytics'] },
+        { org_did: ORG, roles: ['data_analyst'], purpose: [] }, { org_did: ORG, roles: ['data_analyst'] }]) {
+        const r = await run(c, 'guard-consent-accept', { _guard: { consentChallenge: 'cons-3' }, statusCode: 200, payload: { subject: HOLDER, client: { client_id: 'facis-ai-insight-ui' }, context: { claims } } });
+        assert.equal(JSON.parse(r.result[0].payload).session.access_token.lakehouse_user, undefined, JSON.stringify(claims));
+    }
 });
 
 test('consent: another client, or no verified claims, is rejected', async () => {

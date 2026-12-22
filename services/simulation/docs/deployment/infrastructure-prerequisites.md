@@ -200,7 +200,10 @@ S3 credentials must be configured in the Trino catalog (not managed by ATLAS scr
 
 ### 7.2 User Account
 
-Provide at least one user with Trino access:
+Only the NiFi setup scripts (`setup_nifi*.py`) still log in with a user's password; the
+lakehouse tools and jobs use their FapServiceCredential
+([`services/service-identity`](../../../service-identity/README.md)). For the NiFi scripts,
+provide at least one user with Trino access:
 
 | Item | Value |
 |---|---|

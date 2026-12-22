@@ -1,15 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
-# Stackable Superset cluster: OIDC login through the FACIS guard (TC-SSO-001)
+# Stackable Superset cluster: wallet login through Keycloak (TC-SSO-001)
 #
 # The dashboard (Superset, https://fap-iotai-superset.facis.cloud, see
-# superset-ingress.yaml) authenticates against the guard's authorization server
-# (services/guard): the browser is sent to the guard's login page, the user
+# superset-ingress.yaml) authenticates against the Keycloak realm facis-wallet:
+# Keycloak sends the browser to the guard's login page (services/guard), the user
 # presents a FapIotAiRoleCredential from a wallet (OID4VP, verified by the
-# W-Stack), and the guard issues the tokens Superset accepts.
+# W-Stack), and Keycloak issues the tokens Superset accepts.
 #
-# Stackable's built-in "keycloak" provider does not work against Hydra (callback
-# is /oauth-authorized/keycloak, scope openid email, no PKCE, userinfo path is
-# /protocol/openid-connect/userinfo which Hydra 404s), so the Superset login uses
+# Stackable's built-in "keycloak" provider sends no PKCE challenge, which the realm
+# requires, and does not map the credential's roles, so the Superset login uses
 # Flask-AppBuilder directly, appended as code through the role-level
 # configOverrides key FILE_FOOTER (renamed from EXPERIMENTAL_FILE_FOOTER in
 # superset-operator 26.7): a custom OAUTH_PROVIDERS entry with
@@ -18,15 +17,14 @@
 #
 # The SupersetCluster also needs ENABLE_PROXY_FIX = True (TLS ends at the
 # ingress): without it FAB builds http://.../oauth-authorized/facis-guard and
-# the guard refuses the redirect.
+# Keycloak refuses the redirect.
 #
-# The OAuth2 client `facis-superset` must be registered on the guard
-# (services/guard/helm/facis-guard/values.yaml): confidential
-# (client_secret_basic), redirect URI
+# The client `facis-superset` must be registered in the realm
+# (services/guard/keycloak/setup-broker.sh with APP_CLIENT_ID, APP_CLIENT_SECRET_FILE
+# and APP_ALLOWED_ROLES=administrator,data_engineer,data_scientist,data_analyst,operator): redirect URI
 # https://fap-iotai-superset.facis.cloud/oauth-authorized/facis-guard
 # (FAB builds the callback from the provider name), scope "openid email".
-# Allowed roles in the login policy deployment data:
-# administrator/data_scientist/data_analyst.
+# Keycloak's own client in the login policy deployment data must allow the same roles.
 #
 # Apply:
 #   kubectl apply -f infrastructure/stackable/guard-oidc-authenticationclass.yaml
@@ -64,24 +62,30 @@ spec:
                   "client_id": _guard_client["client_id"],
                   "client_secret": _guard_client["client_secret"],
                   "client_kwargs": {"scope": "openid email", "code_challenge_method": "S256"},
-                  "server_metadata_url": "https://<guard-public-host>/.well-known/openid-configuration",
+                  "server_metadata_url": "https://<keycloak-public-host>/realms/facis-wallet/.well-known/openid-configuration",
               },
           }]
 
-          # intended mapping: only administrator gets Superset Admin;
-          # data roles get Alpha (all datasources, no admin), operator Gamma
+          # Superset has one Trino connection and cannot apply a person's row and
+          # column rules. So an analyst (Gamma) only sees published dashboards, and
+          # an operator only the datasets of its role that have no row rule: create
+          # the Superset role "FACIS Operator" with Gamma's menu permissions and
+          # datasource access on gold.streetlight_zone_hourly and
+          # gold.anomaly_candidates before opening the login to operators.
           AUTH_ROLES_MAPPING = {
               "administrator": ["Admin"],
+              "data_engineer": ["Alpha"],
               "data_scientist": ["Alpha"],
-              "data_analyst": ["Alpha"],
-              "operator": ["Gamma"],
+              "data_analyst": ["Gamma"],
+              "operator": ["FACIS Operator"],
           }
 
           class FacisGuardSecurityManager(SupersetSecurityManager):
               def oauth_user_info(self, provider, resp=None):
-                  # ID token claims, checked by authlib against the guard's JWKS
+                  # ID token claims, checked by authlib against the realm's keys
                   claims = (resp or {}).get("userinfo") or {}
-                  sub = claims.get("sub")
+                  # the wallet's DID (the guard, without Keycloak, has it in sub)
+                  sub = claims.get("holder_did") or claims.get("sub")
                   if provider != "facis-guard" or not sub:
                       return {}
                   return {

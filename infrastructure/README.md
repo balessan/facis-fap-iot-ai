@@ -334,15 +334,10 @@ the same way (stop both ends of the connection, delete it and the
 `InvokeHTTP` processor, create a `PutSQL` processor pointed at the same
 JDBC pool with `database-session-autocommit: true`, reconnect, restart).
 
-**Trino has two different passwords for two different purposes — do not
-conflate them.** The Python provisioning scripts (`setup_lakehouse.py`,
-`setup_nifi.py`) authenticate via Keycloak OIDC (`FACIS_OIDC_USERNAME`
-etc.). `dsp-tx-trino-fn` and NiFi's `PutSQL`/`InvokeHTTP` processors
-authenticate via HTTP Basic auth against a *different* credential pair
-stored in `Secret/trino-users` on the Stackable cluster (user `admin`) —
-check that secret directly rather than assuming a password from another
-credential store, which may be carrying the OIDC password instead and
-will fail Basic auth in ways that differ by endpoint.
+**Services log in to Trino with their own `FapServiceCredential`, not a password**
+(`services/service-identity/README.md`). NiFi and Superset go through the `trino-login` sidecar. Only the
+NiFi provisioning scripts run by hand (`setup_nifi.py`, `setup_nifi_mqtt_to_kafka.py`) still use a
+Keycloak password, for NiFi's own API.
 
 **Docker Hub tags aren't immutable — pin unattended jobs by digest.**
 `edenhill/kcat:1.7.1` silently lost `curl`/`python3` upstream at some

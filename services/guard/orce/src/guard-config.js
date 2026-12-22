@@ -104,6 +104,40 @@ if (!['msb', 'lsb'].includes(statusListBitOrder)) errors.push('GUARD_STATUS_LIST
 const firstPartyClients = list('GUARD_FIRST_PARTY_CLIENTS');
 if (firstPartyClients.length === 0) errors.push('GUARD_FIRST_PARTY_CLIENTS is required');
 
+// Service login (POST /guard/service/token): off unless GUARD_SERVICE_VCTS names the
+// credential types accepted for it.
+let service = null;
+if (raw('GUARD_SERVICE_VCTS')) {
+    // Who issues the services' tokens: Keycloak when its realm is named, otherwise the
+    // guard's own authorization server.
+    const keycloak = raw('GUARD_SERVICE_KEYCLOAK_ISSUER') ? {
+        issuer: baseUrl('GUARD_SERVICE_KEYCLOAK_ISSUER', raw('GUARD_SERVICE_KEYCLOAK_ISSUER')),
+        tokenUrl: baseUrl('GUARD_SERVICE_KEYCLOAK_TOKEN_URL', optional('GUARD_SERVICE_KEYCLOAK_TOKEN_URL', raw('GUARD_SERVICE_KEYCLOAK_ISSUER').replace(/\/+$/, '') + '/protocol/openid-connect/token')),
+        kid: required('GUARD_SERVICE_KEY_ID'),
+        key: required('GUARD_SERVICE_KEY'),
+        baoAddr: baseUrl('GUARD_SERVICE_BAO_ADDR', required('GUARD_SERVICE_BAO_ADDR')),
+        baoAuth: optional('GUARD_SERVICE_BAO_AUTH', 'kubernetes'),
+        baoRole: required('GUARD_SERVICE_BAO_ROLE'),
+        k8sTokenFile: required('GUARD_SERVICE_K8S_TOKEN_FILE')
+    } : null;
+    if (keycloak && !dev && [keycloak.issuer, keycloak.tokenUrl].some((u) => !u.startsWith('https://'))) errors.push('GUARD_SERVICE_KEYCLOAK_*: https is required');
+    if (keycloak && !/^[A-Za-z0-9_\/-]+\/[A-Za-z0-9_-]+$/.test(keycloak.key)) errors.push('GUARD_SERVICE_KEY must be <transit mount>/<key>');
+    service = {
+        vcts: list('GUARD_SERVICE_VCTS'),
+        audiences: list('GUARD_SERVICE_AUDIENCES'),
+        keycloak,
+        clientId: keycloak ? '' : required('GUARD_SERVICE_CLIENT_ID'),
+        tokenUrl: required('GUARD_SERVICE_TOKEN_URL'),
+        policyUrl: baseUrl('GUARD_SERVICE_POLICY_URL', required('GUARD_SERVICE_POLICY_URL')),
+        hydraPublic: keycloak ? '' : baseUrl('GUARD_HYDRA_PUBLIC_URL', required('GUARD_HYDRA_PUBLIC_URL')),
+        presentationTtl: 120,
+        requestTimeoutMs: 10000
+    };
+    if (service.audiences.length === 0) errors.push('GUARD_SERVICE_AUDIENCES is required with GUARD_SERVICE_VCTS');
+    // its own client: a browser must not get a service token through the login page
+    if (firstPartyClients.includes(service.clientId)) errors.push('GUARD_SERVICE_CLIENT_ID must not be a first-party client');
+}
+
 const cfg = {
     ok: false,
     errors,
@@ -123,6 +157,7 @@ const cfg = {
         rejectedStatus: 'presentation-rejected'
     },
     firstPartyClients,
+    service,
     statusListOrigins,
     issuerDidOrigins: issuerDidOrigins.length ? issuerDidOrigins : statusListOrigins,
     statusListBitOrder,

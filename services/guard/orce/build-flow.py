@@ -33,6 +33,10 @@ def logo_data_uri():
     return "data:image/svg+xml;base64," + base64.b64encode(LOGO.read_bytes()).decode()
 
 
+# "http" would hide the helper of the same name in guard-service-token
+VARS = {"http": "httpmod"}
+
+
 def fn(nid, name, outputs, wires, x, y, libs=()):
     func = (SRC / (nid + ".js")).read_text()
     if "__FACIS_LOGO_DATA_URI__" in func:
@@ -41,7 +45,7 @@ def fn(nid, name, outputs, wires, x, y, libs=()):
         "id": nid, "type": "function", "z": TAB, "name": name,
         "func": func,
         "outputs": outputs, "timeout": 0, "noerr": 0, "initialize": "", "finalize": "",
-        "libs": [{"var": l, "module": l} for l in libs],
+        "libs": [{"var": VARS.get(l, l), "module": l} for l in libs],
         "x": x, "y": y, "wires": wires,
     })
 
@@ -131,6 +135,10 @@ http_resp("guard-resp-redirect", "redirect", 1080, 850)
 
 http_in("guard-in-error", "GET /guard/error", "/guard/error", "get", "guard-error-landing", 150, 940)
 fn("guard-error-landing", "authorization server error", 1, [["guard-error-page"]], 380, 940)
+
+# services: a FapServiceCredential presentation for a token (FR-IAM-008)
+http_in("guard-in-service", "POST /guard/service/token", "/guard/service/token", "post", "guard-service-token", 170, 1150)
+fn("guard-service-token", "service: presentation for a token", 1, [["guard-resp-json"]], 420, 1150, libs=("crypto", "zlib", "url", "http", "https", "fs"))
 
 # administration and health (cluster-internal: not routed by the ingress)
 http_in("guard-in-admin-list", "GET /guard/admin/lockouts", "/guard/admin/lockouts", "get", "guard-admin-lockouts", 170, 980)

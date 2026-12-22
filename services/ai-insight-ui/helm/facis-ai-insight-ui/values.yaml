@@ -143,14 +143,15 @@ aiInsight:
   auth:
     # -- AI_INSIGHT_AUTH__MODE — must be "verified" (the removed "off" fails closed with 401)
     mode: "verified"
-    # -- AI_INSIGHT_AUTH__ISSUER — Keycloak: https://identity.facis.cloud/realms/facis ; guard: <publicUrl>/
+    # -- AI_INSIGHT_AUTH__ISSUER — Keycloak: https://identity.facis.cloud/realms/facis-wallet (the wallet login realm,
+    #    never a realm with password logins); guard: <publicUrl>/
     issuer: ""
     # -- AI_INSIGHT_AUTH__JWKS_URL — Keycloak: <issuer>/protocol/openid-connect/certs
     jwksUrl: ""
     # -- AI_INSIGHT_AUTH__AUDIENCE — required; the Keycloak client needs an audience mapper
     audience: ""
-    # -- AI_INSIGHT_AUTH__ROLES_CLAIM — "roles" for guard tokens, "realm_access.roles" for Keycloak
-    rolesClaim: "roles"  # the guard (PR #27) issues a flat roles claim; Keycloak uses realm_access.roles
+    # -- AI_INSIGHT_AUTH__ROLES_CLAIM — "roles" (guard tokens, and Keycloak tokens of realm facis-wallet, whose clients map the roles to it)
+    rolesClaim: "roles"  # the guard and realm facis-wallet both issue a flat roles claim
   # -- Local policy gate + policy engine (OPA) of Flow D, read by the
   #    PolicyAndRateLimit nodes of the ai-insight flows on this ORCE.
   policy:
@@ -184,7 +185,7 @@ aiInsight:
 keycloak:
   # -- Enable Keycloak OIDC integration (injects env vars into patch snippet)
   enabled: false
-  # -- Keycloak realm URL  e.g. https://keycloak.example.com/realms/facis
+  # -- Keycloak realm URL  e.g. https://keycloak.example.com/realms/facis-wallet (the wallet login realm)
   realmUrl: ""
   # -- OIDC client ID registered in Keycloak
   clientId: "facis-ai-insight"

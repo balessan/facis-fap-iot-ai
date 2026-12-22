@@ -39,14 +39,11 @@ This installs: `trino>=0.328.0`, `requests>=2.31.0`, `python-dotenv>=1.0.0`, `ta
 # Copy the example file
 cp .env.cluster.example .env.cluster
 
-# Edit with your credentials
-# Required values:
-#   FACIS_OIDC_USERNAME   — Keycloak user (e.g. 'test')
-#   FACIS_OIDC_PASSWORD   — Keycloak password
-#   FACIS_OIDC_CLIENT_SECRET — OIDC client secret (Keycloak → Clients → OIDC → Credentials)
 ```
 
-The service endpoint defaults (`FACIS_KEYCLOAK_URL`, `FACIS_TRINO_HOST`, etc.) are pre-filled for the demo cluster. Override only if connecting to a different environment.
+The lakehouse tools log in with the lakehouse jobs' FapServiceCredential, not with a
+password: put the `FACIS_SERVICE_*` settings in `.env.cluster` as in
+[Running a tool by hand](../../../../infrastructure/lakehouse/README.md#running-a-tool-by-hand).
 
 ## Step 3: Create the Lakehouse
 

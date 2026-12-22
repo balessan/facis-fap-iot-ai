@@ -17,22 +17,17 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import base64
-import json
 import os
 import sys
-import urllib3
 
-import requests
 import trino
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+from setup_lakehouse import connect_trino, get_service_token
 
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
 
-DEFAULT_KEYCLOAK_URL = "https://identity.facis.cloud/realms/facis"
 DEFAULT_TRINO_HOST = "212.132.83.150"
 DEFAULT_TRINO_PORT = 8443
 DEFAULT_CATALOG = "fap-iotai-stackable"
@@ -53,33 +48,11 @@ def get_connection(env_file: str | None = None) -> tuple[trino.dbapi.Connection,
                     k, _, v = line.partition("=")
                     os.environ[k.strip()] = v.strip()
 
-    keycloak_url = os.getenv("FACIS_KEYCLOAK_URL", DEFAULT_KEYCLOAK_URL)
     host = os.getenv("FACIS_TRINO_HOST", DEFAULT_TRINO_HOST)
     port = int(os.getenv("FACIS_TRINO_PORT", str(DEFAULT_TRINO_PORT)))
     catalog = os.getenv("FACIS_TRINO_CATALOG", DEFAULT_CATALOG)
 
-    resp = requests.post(
-        f"{keycloak_url}/protocol/openid-connect/token",
-        data={
-            "client_id": "OIDC",
-            "client_secret": os.environ["FACIS_OIDC_CLIENT_SECRET"],
-            "username": os.environ["FACIS_OIDC_USERNAME"],
-            "password": os.environ["FACIS_OIDC_PASSWORD"],
-            "grant_type": "password",
-            "scope": "openid",
-        },
-        verify=False,
-        timeout=15,
-    )
-    if not resp.ok:
-        print(f"AUTH FAILED: {resp.status_code}")
-        sys.exit(1)
-    token = resp.json()["access_token"]
-    conn = trino.dbapi.connect(
-        host=host, port=port, user="test", catalog=catalog,
-        auth=trino.auth.JWTAuthentication(token),
-        http_scheme="https", verify=False,
-    )
+    conn = connect_trino(host, port, get_service_token(), catalog)
     return conn, catalog
 
 

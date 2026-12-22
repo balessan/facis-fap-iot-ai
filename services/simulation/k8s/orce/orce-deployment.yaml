@@ -89,6 +89,12 @@ spec:
         app: orce
         component: orchestration-engine
     spec:
+      # the OpenBao Kubernetes role of FACIS_SERVICE_BAO_ROLE is bound to this account
+      serviceAccountName: orce-ai-insight
+      automountServiceAccountToken: false
+      # ORCE runs as uid 1000: the group makes the 0440 token and credential files readable
+      securityContext:
+        fsGroup: 1000
       containers:
         - name: orce
           image: registry.facis.cloud/facis/orce:2.0.3-facis
@@ -127,31 +133,21 @@ spec:
             # Trino connection (used by DCM GUI data provider flow)
             - name: FACIS_TRINO_HOST
               value: "https://trino-coordinator-default.default.svc.cluster.local:8443"
-            - name: FACIS_TRINO_USER
-              valueFrom:
-                secretKeyRef:
-                  name: orce-secrets
-                  key: trino-user
-            - name: FACIS_TRINO_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: orce-secrets
-                  key: trino-password
+            # Trino's certificate is signed by the Stackable CA (the kafka-certs volume)
+            - name: NODE_EXTRA_CA_CERTS
+              value: "/etc/kafka-certs/ca.crt"
 
-            # Keycloak OIDC (SSO for ORCE UI + Trino token refresh)
-            - name: FACIS_KEYCLOAK_URL
-              value: "https://identity.facis.cloud/realms/facis"
-            - name: FACIS_OIDC_CLIENT_ID
-              value: "facis-orce"
-            - name: FACIS_OIDC_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: orce-secrets
-                  key: oidc-client-secret
 
             # GUI Generator settings
             - name: FACIS_GUI_SCHEMAS_PATH
               value: "/opt/dcm-schemas"
+
+          # The AI Insight flows log in to Trino with their FapServiceCredential, exchanged
+          # at the guard for a short token (FR-IAM-008, services/service-identity/README.md):
+          # no Trino password, no client secret. The settings are in orce-service-identity.
+          envFrom:
+            - configMapRef:
+                name: orce-service-identity
 
           # ── Volume mounts ────────────────────────────────────────
           volumeMounts:
@@ -172,6 +168,14 @@ spec:
             # Kafka mTLS certificates
             - name: kafka-certs
               mountPath: /etc/kafka-certs
+              readOnly: true
+            # the service's credential (Secret, key "credential") and the pod's identity token
+            # for OpenBao, where the credential's key signs and never leaves
+            - name: service-credential
+              mountPath: /etc/facis-service
+              readOnly: true
+            - name: service-identity
+              mountPath: /var/run/facis-service
               readOnly: true
 
           # ── Resources ────────────────────────────────────────────
@@ -213,6 +217,19 @@ spec:
           configMap:
             name: orce-dcm-schemas
 
+        - name: service-credential
+          secret:
+            secretName: orce-ai-insight-credential
+
+        - name: service-identity
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: openbao
+                  expirationSeconds: 600
+
         - name: kafka-certs
           ephemeral:
             volumeClaimTemplate:
@@ -231,10 +248,7 @@ spec:
 # ── Secret: ORCE credentials ────────────────────────────────────────
 # Create with:
 #   kubectl create secret generic orce-secrets --namespace orce \
-#       --from-literal=credential-secret='<random-32-char-string>' \
-#       --from-literal=trino-user='admin' \
-#       --from-literal=trino-password='<trino-password>' \
-#       --from-literal=oidc-client-secret='<keycloak-client-secret>'
+#       --from-literal=credential-secret='<random-32-char-string>'
 apiVersion: v1
 kind: Secret
 metadata:
@@ -245,9 +259,35 @@ metadata:
 type: Opaque
 stringData:
   credential-secret: "REPLACE_WITH_RANDOM_SECRET"
-  trino-user: "admin"
-  trino-password: "REPLACE_WITH_TRINO_PASSWORD"
-  oidc-client-secret: "REPLACE_WITH_OIDC_SECRET"
+---
+
+# ── Service identity of the AI Insight flows (FR-IAM-008) ───────────
+# Replace the <...> values. The credential is issued to the service by its organisation
+# (services/service-identity/README.md) and stored as:
+#   kubectl -n orce create secret generic orce-ai-insight-credential --from-file=credential=<file>
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: orce-ai-insight
+  namespace: orce
+  labels:
+    app: orce
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orce-service-identity
+  namespace: orce
+  labels:
+    app: orce
+data:
+  FACIS_SERVICE_TOKEN_URL: "https://<guard host>/guard/service/token"
+  FACIS_SERVICE_BAO_ADDR: "http://openbao.security.svc.cluster.local:8200"
+  FACIS_SERVICE_BAO_ROLE: "<tenant>-svc-ai-insight"
+  FACIS_SERVICE_KEY: "ocm-wstack/<tenant>/svc-ai-insight"
+  FACIS_SERVICE_CREDENTIAL_FILE: "/etc/facis-service/credential"
+  FACIS_SERVICE_K8S_TOKEN_FILE: "/var/run/facis-service/token"
 ---
 
 # ── Service ──────────────────────────────────────────────────────────

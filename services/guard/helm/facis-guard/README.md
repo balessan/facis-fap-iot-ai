@@ -14,7 +14,7 @@ how to test it: [`services/guard/README.md`](../../README.md).
 | `<release>-login` (Deployment, Service, ConfigMaps) | Login provider. The flow file is written from the release at every start; ORCE's editor and admin API are off |
 | `<release>-policy` (Deployment, Service) | OPA serving the bundle ConfigMap `policyEngine.bundleConfigMap` |
 | `<release>-clients` (Job, hook) | Creates or updates the OAuth2 clients of `clients` |
-| `<release>` (Ingress) | `/oauth2/`, `/.well-known/`, `/userinfo`, `/guard/login`, `/guard/login/status`, `/guard/consent`, `/guard/logout`, `/guard/error` |
+| `<release>` (Ingress) | `/oauth2/`, `/.well-known/`, `/userinfo`, `/guard/login`, `/guard/login/status`, `/guard/consent`, `/guard/logout`, `/guard/error`, and `/guard/service/token` when `serviceLogin.enabled` |
 
 All values are described in `values.yaml`. Images are pinned by digest.
 

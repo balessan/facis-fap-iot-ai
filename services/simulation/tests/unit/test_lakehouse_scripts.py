@@ -326,7 +326,7 @@ def test_an_unreadable_table_fails_without_stopping_the_run(
 
     conn = FakeTrino(answer)
     monkeypatch.setattr(
-        maintenance, "resolve_credentials", lambda args: ("",) * 6 + ("cat", "")
+        maintenance, "resolve_connection", lambda args: ("", 0, "cat", "")
     )
     monkeypatch.setattr(maintenance, "AuthRefreshingSession", lambda *a: conn)
     monkeypatch.setattr(sys, "argv", ["maintain_lakehouse.py"])

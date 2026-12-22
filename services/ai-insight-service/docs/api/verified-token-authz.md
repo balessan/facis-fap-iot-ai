@@ -50,7 +50,7 @@ and `GET /api/ai/outputs/{output_id}` (previously unauthenticated).
 | `AI_INSIGHT_AUTH__AUDIENCE` | **required** | `aud` check: a token the issuer minted for another application is refused. Set it to the AI Insight audience (`facis-ai-insight` with the guard; with a Keycloak issuer, through an audience mapper). Without it every call answers 503 |
 | `AI_INSIGHT_AUTH__ALLOW_ANY_AUDIENCE` | `false` | Local development only: `true` lets `AI_INSIGHT_AUTH__AUDIENCE` be unset |
 | `AI_INSIGHT_AUTH__JWKS_TTL_SECONDS` | `300` | JWKS cache TTL |
-| `AI_INSIGHT_AUTH__ROLES_CLAIM` | `roles` | Dot path of the roles claim in the verified token: `roles` for the guard's tokens; `realm_access.roles` for a Keycloak issuer |
+| `AI_INSIGHT_AUTH__ROLES_CLAIM` | `roles` | Dot path of the roles claim in the verified token: `roles` for the tokens of the realm `facis-wallet` and of the guard; `realm_access.roles` for another Keycloak realm |
 | `AI_INSIGHT_POLICY__REQUIRED_ROLES` | `["administrator","data_scientist","data_analyst"]` | At least one of these roles is required (the AI Insight roles of the credential schemas) |
 
 Deploy prerequisite: legitimate consumers (dashboards, service accounts) must

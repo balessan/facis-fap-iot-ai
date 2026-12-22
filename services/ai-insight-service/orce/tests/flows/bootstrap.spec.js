@@ -146,8 +146,8 @@ test("anomaly subflows map Trino and LLM environment contract", () => {
     assert.ok(execFn, "missing anomaly execution function node");
     assert.ok(llmFinalizeFn, "missing anomaly finalize function node");
 
-    assert.match(tokenFn.func, /AI_INSIGHT_TRINO__OIDC_TOKEN_URL/);
-    assert.match(tokenFn.func, /AI_INSIGHT_TRINO__OIDC_CLIENT_ID/);
+    assert.match(tokenFn.func, /FACIS_SERVICE_TOKEN_URL/);
+    assert.doesNotMatch(JSON.stringify(flow), /grant_type=password|OIDC_PASSWORD|OIDC_CLIENT_SECRET/);
     assert.match(queryFn.func, /AI_INSIGHT_TRINO__TABLE_NET_GRID_HOURLY/);
     assert.match(queryFn.func, /Authorization': `Bearer/);
     assert.match(execFn.func, /AI_INSIGHT_LLM__CHAT_COMPLETIONS_URL/);

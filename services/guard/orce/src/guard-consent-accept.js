@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Consent request received. The web applications are first-party clients:
 // consent is given without a page, the login policy was the gate. The claims
-// verified at login (login context) go into the tokens: org_did, roles and
-// purpose into the access token and the ID token, name and email into the ID
+// verified at login (login context) go into the tokens: org_did, roles,
+// purpose and lakehouse_user into the access token and the ID token, name and email into the ID
 // token only. Any other client is refused.
 // Outputs: 1 = accept (or reject) consent request, 2 = error page.
 const cfg = global.get('guardConfig');
@@ -35,6 +35,13 @@ if (!cfg.firstPartyClients.includes(clientId) || !claims) {
     return [msg, null];
 }
 const tokenClaims = { org_did: claims.org_did, roles: claims.roles, purpose: claims.purpose };
+// Trino's user name (principal-field lakehouse_user): <DID>|<organisation>|<roles>|<purposes>.
+// Its policy reads who asks from it alone. None when a value holds a separator: a role
+// "x,administrator" would become two.
+const parts = [[cr.subject], [claims.org_did], claims.roles, claims.purpose];
+if (parts.every((p) => Array.isArray(p) && p.length && p.every((x) => typeof x === 'string' && /^[A-Za-z0-9._:%-]+$/.test(x)))) {
+    tokenClaims.lakehouse_user = parts.map((p) => p.join(',')).join('|');
+}
 msg.url = cfg.hydraAdmin + '/admin/oauth2/auth/requests/consent/accept?consent_challenge=' + encodeURIComponent(challenge);
 msg.payload = JSON.stringify({
     grant_scope: Array.isArray(cr.requested_scope) ? cr.requested_scope : [],

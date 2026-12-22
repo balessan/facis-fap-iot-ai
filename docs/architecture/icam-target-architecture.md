@@ -60,9 +60,12 @@ flowchart LR
   dsp -- "revocation check" --> sl
 ```
 
-The guard replaces the identity provider role for the web applications: it issues their tokens
-after a verified presentation. The OCM W-Stack verifies presentations; it does not issue
-application tokens. Where the policy engine runs, in the IoT & AI deployment or as a shared policy
+Keycloak issues every access token, of people and of services, from one realm for wallet logins
+(`facis-wallet`). The guard is that realm's only login: it asks for the presentation, checks it and
+answers Keycloak with the verified claims. The OCM W-Stack verifies presentations; it does not
+issue application tokens. An installation without Keycloak can take its tokens from the guard
+itself. Both, and how one realm serves several participants:
+[Keycloak mode](../../services/guard/docs/keycloak-broker.md). Where the policy engine runs, in the IoT & AI deployment or as a shared policy
 service, is open.
 
 The detailed picture, with the zones and trust boundaries, and the sequence of every flow (deployment,
@@ -74,7 +77,8 @@ sequencediagram.org, are in [`diagrams/`](diagrams/README.md).
 
 | Component | Role | Source |
 |---|---|---|
-| **Guard: authorization server** | OAuth2 / OpenID Connect provider for the FAP web applications. Issues short-lived signed JWT access tokens and ID tokens. Holds no users and no passwords | Ory Hydra (built on Fosite), deployed with the FAP |
+| **Keycloak, realm `facis-wallet`** | Issues the access tokens of people and services. No password in it: every login goes to the guard, and a service's account opens only after the guard checked its credential. Decides which roles and organisations may log in to which application | The platform's Keycloak; `services/guard/keycloak/` sets the realm up |
+| **Guard: authorization server** | OAuth2 / OpenID Connect provider behind Keycloak: passes it the verified claims in a short-lived ID token. Holds no users and no passwords | Ory Hydra (built on Fosite), deployed with the FAP |
 | **Guard: login and consent provider** | Serves the login page with the QR code, or redirects the browser to the user's web wallet with the request; creates the presentation request at the W-Stack verifier, reads the result, applies the login policy, then accepts the login and consent at the authorization server | Built for the FAP, following the guard blueprint of the Zero Trust Demonstrator |
 | **OCM W-Stack verifier** | Creates OpenID4VP requests (DCQL) and verifies presentations: signature, holder binding, expiry, status | XFSC OCM W-Stack |
 | **OCM W-Stack connector tenant** | Holds the DSP connector's DID (`did:web`), keys and participant credential; signs its presentations | XFSC OCM W-Stack |
@@ -157,8 +161,8 @@ Login rules:
   application with each decision. The login provider's own configuration names the verifier, the
   status list origins of the trusted issuers and the web wallets the login page may redirect to.
 - **Logout** ends the guard session. Tokens already issued expire within 5 minutes.
-- **Keycloak** is no longer on the login path of the web applications. The Easy Stack Builder nodes
-  still use their own Keycloak for the W-Stack and PCM Cloud.
+- **Keycloak** stays the token issuer of the applications; it no longer checks who the person is.
+  The W-Stack and PCM Cloud use realms of their own.
 
 ## 5. Tokens and claims
 
@@ -174,15 +178,13 @@ The access and ID tokens carry the claims of the verified credential. Names and 
 | `name`, `email` | People only, for display |
 | `client_id` | Machine clients only |
 
-APIs check the token signature against the guard's JWKS, then ask the policy engine. No API trusts
+APIs check the token signature against the realm's published keys, then ask the policy engine. No API trusts
 role headers.
 
-**The APISIX lakehouse gateway (`infrastructure/apisix/apisix.yaml`) trusts the guard as its OIDC
-issuer** (its `openid-connect` discovery URL points at the guard's
-`/.well-known/openid-configuration`; the guard's tokens carry the flat `roles` claim, which the
-`facis.apisix` policy package reads alongside Keycloak's `realm_access.roles`). This is a
-deploy-time setting in the route manifest: point `discovery` at a Keycloak realm instead if the
-gateway must trust Keycloak tokens directly in a given deployment.
+**The APISIX lakehouse gateway (`infrastructure/apisix/apisix.yaml`) trusts the same realm** (its
+`openid-connect` discovery URL points at the realm's `/.well-known/openid-configuration`; the
+tokens carry the flat `roles` claim, which the `facis.apisix` policy package reads). It is a
+deploy-time setting of the route manifest.
 
 ## 6. Organisation identity and DSP
 
@@ -237,8 +239,6 @@ The FAP follows the demonstrator's patterns where they apply, and does not wait 
 
 ## 10. Open points
 
-- Whether Keycloak stays in a IoT & AI deployment, for example for administrator access or as a
-  fallback, or is removed once the guard is in place.
 - Where the login provider runs: as an ORCE flow next to the DSP connector, or as a small service
   reused from the demonstrator's guard.
 - How machine clients (NiFi, Spark, AI processing) obtain tokens: client credentials with DPoP from

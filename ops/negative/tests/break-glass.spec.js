@@ -24,7 +24,9 @@ const FILES = [
 const present = FILES.every((f) => fs.existsSync(path.join(repo, f)));
 const keycloakYaml = present ? read(FILES[0]) : '';
 const keycloakUp = present ? read(FILES[1]) : '';
-const setupBroker = present ? read(FILES[2]) : '';
+// the admin login of setup-broker.sh lives in the helpers it sources
+const LIB = 'services/guard/keycloak/lib.sh';
+const setupBroker = present ? read(FILES[2]) + (fs.existsSync(path.join(repo, LIB)) ? read(LIB) : '') : '';
 const opts = { skip: !present && 'local Keycloak files not on this branch yet' };
 
 test('keycloak.yaml wires the bootstrap admin from the guard-keycloak-admin Secret', opts, () => {

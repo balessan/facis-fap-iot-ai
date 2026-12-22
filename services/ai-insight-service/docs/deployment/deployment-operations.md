@@ -58,11 +58,9 @@ Before starting, gather the following credentials and configuration values:
 | LLM chat completions URL | Request endpoint | Your LLM provider console or docs |
 | Trino hostname | Connect to query engine | Kubernetes Service FQDN or external IP |
 | Trino port | Connect to query engine | Typically 8443 (HTTPS) |
-| Trino OIDC token URL | OIDC password-flow exchange | Keycloak realm configuration |
-| Trino OIDC client ID | OIDC authentication | Keycloak FACIS client |
-| Trino OIDC client secret | OIDC authentication | Keycloak FACIS client |
-| Keycloak test user | Credential for OIDC flow | Created in Keycloak admin console |
-| Keycloak test password | Credential for OIDC flow | Created in Keycloak admin console |
+| AI Insight service's FapServiceCredential | Trino login, no password ([`services/service-identity`](../../../service-identity/README.md)) | The organisation's issuer |
+| OpenBao role and key of the service | Signs the credential's presentations | OpenBao (`ocm-wstack/<tenant>/svc-ai-insight`) |
+| Guard's service token URL | Exchanges the presentation for a 5-minute token | `https://<guard host>/guard/service/token` |
 | Trino CA certificate | TLS verification | Kubernetes secret or file (PEM format) |
 | Redis URL (optional) | Cache backend | `redis://host:port/db` or disabled |
 
@@ -89,11 +87,7 @@ The file requires the following variables:
 | `AI_INSIGHT_LLM__MODEL` | LLM model identifier | `meta-llama/Llama-3.3-70B-Instruct`, `mistralai/Mistral-Small-24B-Instruct` |
 | `AI_INSIGHT_TRINO__HOST` | Trino coordinator hostname | `trino-coordinator.stackable.svc.cluster.local` |
 | `AI_INSIGHT_TRINO__PORT` | Trino coordinator port | `8443` |
-| `AI_INSIGHT_TRINO__OIDC_TOKEN_URL` | Keycloak token endpoint | `https://keycloak.example.com/realms/facis/protocol/openid-connect/token` |
-| `AI_INSIGHT_TRINO__OIDC_CLIENT_ID` | Keycloak OIDC client ID | `ai-insight-service` |
-| `AI_INSIGHT_TRINO__OIDC_CLIENT_SECRET` | Keycloak OIDC client secret | Secret from Keycloak console |
-| `AI_INSIGHT_TRINO__OIDC_USERNAME` | OIDC password-flow test user | `testuser@facis.local` |
-| `AI_INSIGHT_TRINO__OIDC_PASSWORD` | OIDC password-flow test password | Test user password |
+| `FACIS_SERVICE_*` | The service's own login to Trino, no password (`services/service-identity/README.md`) | see the README |
 | `AI_INSIGHT_CACHE__REDIS_URL` | Redis connection (optional) | `redis://redis-master:6379/0` |
 
 ### 3.2 Kubernetes Secrets
@@ -298,7 +292,6 @@ trino:
   port: "8443"
   httpScheme: https
   verify: /app/certs/trino-ca.crt
-  user: trino
   catalog: hive
   targetSchema: gold
   tableNetGridHourly: net_grid_hourly
