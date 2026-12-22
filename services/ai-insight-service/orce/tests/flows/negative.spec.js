@@ -331,7 +331,7 @@ test("header injection: the policy engine is asked with the token's purpose and 
     const opa = opaRecorder();
     const r = await play(...ANOMALY, { authorization: bearer(await token({ purpose: ["analytics"], org_did: "did:web:org.example.org" })), headers: IDENTITY_HEADERS, opa: opa.client });
     assert.equal(r.status, "passed");
-    assert.deepEqual(opa.calls[0].input, { roles: ["data_analyst"], purpose: ["analytics"], org_did: "did:web:org.example.org" });
+    assert.deepEqual(opa.calls[0].input, { roles: ["data_analyst"], purpose: ["analytics"], org_did: "did:web:org.example.org", correlation_id: opa.calls[0].input.correlation_id });
     assert.ok(opa.calls.every((c) => c.input.org_did === "did:web:org.example.org"));
 });
 
@@ -516,8 +516,7 @@ for (const [file, label] of ENDPOINTS.slice(0, 3)) {
     });
 }
 
-test("correlation id: a caller's value that is not a plain id is not echoed or logged",
-    { todo: "NEG-AI-026: the x-correlation-id header is echoed in the answer and written to the audit events without any check" }, async () => {
+test("correlation id: a caller's value that is not a plain id is not echoed or logged", async () => {
         for (const bad of ["abc\r\nSet-Cookie: session=1", "x".repeat(4096), "<script>alert(1)</script>"]) {
             const echoed = [];
             const msg = { _msgid: "m1", req: { headers: { "x-correlation-id": bad } }, res: { set: (k, v) => echoed.push(v) }, payload: {} };

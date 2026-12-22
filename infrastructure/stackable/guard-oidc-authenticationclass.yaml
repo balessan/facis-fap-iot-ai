@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-# AuthenticationClass: OIDC against the FACIS guard's authorization server
-# (services/guard). Used by the Stackable clusters that log in through the
-# guard (NiFi, Superset) for TC-SSO-001. Cluster-scoped resources: no namespace.
+# AuthenticationClass: OIDC against the Keycloak realm of the wallet login
+# (facis-wallet; the guard, services/guard, is its only login). Used by the
+# Stackable clusters that log in with a wallet (NiFi, Superset) for TC-SSO-001.
+# Without Keycloak: hostname of the guard, rootPath /, principalClaim sub. Cluster-scoped resources: no namespace.
 #
 # CRD notes (Stackable commons-operator 26.11):
 #   - the client credentials are NOT referenced here; each cluster points at
@@ -9,15 +10,14 @@
 #     Secret per OAuth2 client, keys `clientId` and `clientSecret`):
 #       kubectl -n stackable create secret generic guard-oidc-client-credentials-nifi \
 #         --from-literal=clientId=facis-nifi \
-#         --from-literal=clientSecret=<from the guard's client registration>
-#   - without a tls block the operator builds http://<host>:443 for discovery;
-#     the guard is HTTPS with a CA the cluster may not trust, so set
-#     tls.verification.server.caCert (webPki for a publicly trusted CA, or a
-#     secretClass with the guard's CA).
+#         --from-literal=clientSecret=<APP_CLIENT_SECRET_FILE of setup-broker.sh>
+#   - without a tls block the operator builds http://<host>:443 for discovery,
+#     so set tls.verification.server.caCert (webPki for a publicly trusted CA,
+#     or a secretClass with Keycloak's CA).
 #   - superset-operator 26.11 only supports its Keycloak provider and enforces
 #     principalClaim: preferred_username, hence the second class below; the
 #     Superset footer replaces the provider, so the claim only satisfies the
-#     operator. NiFi uses `sub` (the wallet holder DID).
+#     operator. NiFi uses `holder_did` (the wallet holder DID).
 apiVersion: authentication.stackable.tech/v1alpha1
 kind: AuthenticationClass
 metadata:
@@ -25,12 +25,13 @@ metadata:
 spec:
   provider:
     oidc:
-      hostname: <guard-public-host>
+      hostname: <keycloak-public-host>
       port: 443
+      rootPath: /realms/facis-wallet
       scopes:
         - openid
         - email
-      principalClaim: sub
+      principalClaim: holder_did
       tls:
         verification:
           server:
@@ -44,8 +45,9 @@ metadata:
 spec:
   provider:
     oidc:
-      hostname: <guard-public-host>
+      hostname: <keycloak-public-host>
       port: 443
+      rootPath: /realms/facis-wallet
       scopes:
         - openid
         - email

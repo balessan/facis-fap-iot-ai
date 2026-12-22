@@ -25,6 +25,19 @@
       "token_endpoint_auth_method" $auth
       "skip_consent" false) }}
 {{- end }}
+{{- if and .Values.serviceLogin.enabled (not .Values.serviceLogin.keycloak.issuer) }}
+{{- /* the login provider's own client for service tokens: its redirect is never called */ -}}
+{{- $clients = append $clients (dict
+      "client_id" .Values.serviceLogin.clientId
+      "client_name" "Service login"
+      "grant_types" (list "authorization_code")
+      "response_types" (list "code")
+      "scope" "openid"
+      "redirect_uris" (list "https://service.invalid/none")
+      "audience" .Values.serviceLogin.audiences
+      "token_endpoint_auth_method" "none"
+      "skip_consent" false) }}
+{{- end }}
 {{- if and $confidential (not .Values.existingSecrets.clients) }}{{ fail "existingSecrets.clients is required with a confidential client (one key per client id: its secret)" }}{{ end }}
 # Registers the web applications as OAuth2 clients (create, or update when it
 # exists): authorization code with PKCE, no refresh token. Public clients by

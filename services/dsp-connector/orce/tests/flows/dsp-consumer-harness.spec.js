@@ -49,9 +49,10 @@ test('prep-get-transfer: valid create-response builds the GET request', async ()
         msg: { statusCode: 202, payload: { transferId: 'tp-abc123' }, _dspConsumer: { providerBaseUrl: 'https://p.example' } }
     });
     assert.equal(r.result[0], null);
-    assert.equal(r.result[1].url, 'https://p.example/dsp/transfers/tp-abc123');
-    assert.equal(r.result[1].method, 'GET');
-    assert.equal(r.result[1]._dspConsumer.transferId, 'tp-abc123');
+    const get = (await runNode(CONSUMER_FLOW, 'dsp-consumer-get-transfer-fn', { msg: r.result[2] })).result[1];
+    assert.equal(get.url, 'https://p.example/dsp/transfers/tp-abc123');
+    assert.equal(get.method, 'GET');
+    assert.equal(get._dspConsumer.transferId, 'tp-abc123');
 });
 
 test('prep-get-transfer: provider returned an error (senderr:false string payload) → 502', async () => {

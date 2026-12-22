@@ -197,7 +197,6 @@ Prerequisites in the release namespace (the chart does **not** create these):
    ./sync-flows.sh
    helm upgrade --install facis-dsp-connector . -n <ns> \
      --set dsp.hmacSecret=$(openssl rand -hex 32) \
-     --set dsp.trino.password=<live trino-users password> \
      --set dedicatedOrce.adminToken=$(openssl rand -hex 32)
    ```
 2. **Wait for the pod to become Ready.** First boot compiles librdkafka in the
@@ -383,8 +382,7 @@ kubectl exec -n orce deploy/orce -- env | grep -E 'SFTP_KAFKA_BROKERS|DSP_INGEST
 # 4. Upgrade the dsp-connector Helm release (deploys the two new flow tabs
 #    via the existing atomic POST /flows merge-by-id job)
 cd services/dsp-connector/helm/facis-dsp-connector
-helm upgrade facis-dsp-connector . -n orce \
-  --set dsp.trino.password=<the live trino-users password>
+helm upgrade facis-dsp-connector . -n orce
 
 # 5. Run the live E2E script
 cd ../../orce/tests
@@ -439,8 +437,7 @@ export KUBECONFIG=k8s/K8s-cluster-IONOS-cloud.yaml
 
 # 1. Deploy the updated flows + the fixed DSP_KAFKA_BOOTSTRAP default
 cd services/dsp-connector/helm/facis-dsp-connector
-helm upgrade facis-dsp-connector . -n orce \
-  --set dsp.trino.password=<the live trino-users password>
+helm upgrade facis-dsp-connector . -n orce
 
 # 2. Confirm the pod sees the new bootstrap and has node-rdkafka
 kubectl exec -n orce deploy/orce -- env | grep DSP_KAFKA_BOOTSTRAP

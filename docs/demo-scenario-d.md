@@ -34,7 +34,7 @@ client --Bearer <Keycloak token>--> https://fap-iotai.facis.cloud/lakehouse/data
 | Token verification (AI path) | UI dispatcher + ai-insight `aiinsight.auth` (JWKS, iss, aud, exp) | `services/ai-insight-ui/flows/tabs/0-Dispatcher.json`, `services/ai-insight-service/orce/flows/ai-insight-auth.json` |
 | Policy gate (AI path) | the shared `aiinsight.policy` flow (one `PolicyAndRateLimit` node) calls `facis.ai_insight.allow` then `facis.lakehouse.read` per table the endpoint declared in `msg._lakehouseReads`; each endpoint flow reaches it via link call | `services/ai-insight-service/orce/flows/ai-insight-policy.json`, called from `ai-insight-{anomaly,energy-summary,city-status}.json` |
 | Lakehouse | Trino, catalog `iceberg`, schema `gold` | `infrastructure/lakehouse/`, `perf/trino/` |
-| Machine identity | `GetTrinoToken` with `OIDC_GRANT=service_credential` (JWT bearer grant with the `FapServiceCredential`) — the same short-lived token is presented to APISIX | `flows/ai-insight-anomaly.json`, `schemas/credentials/FapServiceCredential.schema.json` |
+| Machine identity | `FapServiceCredential` exchanged at the guard (`/guard/service/token`) for a five-minute token, used by the connectors, AI Insight, the lakehouse jobs, NiFi and Superset | `services/service-identity/`, `services/guard/orce/src/guard-service-token.js`, `infrastructure/opa/bundle/service/service.rego` |
 
 ## Prerequisites
 
@@ -174,20 +174,20 @@ curl -s -X POST http://policy-engine:8181/v1/data/facis/lakehouse/row_filter -d 
 
 ### Step 7 — machine client with FapServiceCredential (CR point 1, machine)
 
-```bash
-# the machine client holds a FapServiceCredential (jwt_vc_json, e.g.
-# schemas/credentials/examples/service.valid.json), exchanged for a short-lived
-# token via the JWT bearer grant:
-curl -s "$KC/protocol/openid-connect/token" \
-  -d grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer \
-  -d client_id=facis-lakehouse-api -d client_secret=$SECRET \
-  -d assertion=$JWT_VC | jq -r .access_token
-# then call APISIX or Trino with that token exactly like a human token:
-curl -s "$URL" -H "Authorization: Bearer $MACHINE_TOKEN" | jq .
-```
+Every service that uses the lakehouse has its own identity: a `FapServiceCredential`
+issued by its organisation, bound to a key of its own in OpenBao. The service holds no
+password, client secret or key (`services/service-identity/README.md`).
 
-(The token endpoint needs the JWT bearer grant enabled for the client; the
-service-side equivalent is `AI_INSIGHT_TRINO__OIDC_GRANT=service_credential`.)
+1. The pod logs in to OpenBao with its Kubernetes identity; its role allows signing with
+   the service's own key and nothing else.
+2. OpenBao signs a one-time presentation of the credential, addressed to the guard.
+3. `POST /guard/service/token` checks the signature, the issuer, the expiry, the status
+   list and the policy `facis.service`, and answers a token of five minutes
+   (`sub` = the service's DID, `aud` = `facis-lakehouse`).
+4. Trino checks that token against the guard's published keys.
+
+To show: a query answered with such a token; the same presentation sent again, a revoked
+credential, and the credential without its key are each refused.
 
 ### Step 8 — decision log evidence (CR point 3)
 
@@ -208,7 +208,7 @@ Each request leaves: one APISIX audit event, one `facis/apisix/result` (or
 
 | CR Flow D point | Demo step | Evidence |
 |---|---|---|
-| 1. clients call APISIX or Trino with the Keycloak token; machine via FapServiceCredential | Steps 2, 7 | APISIX 401/200, 403 via `facis.apisix`, jwt-bearer exchange |
+| 1. clients call APISIX or Trino with the Keycloak token; machine via FapServiceCredential | Steps 2, 7 | APISIX 401/200, 403 via `facis.apisix`, token exchange at the guard |
 | 2. OPA on role/org DID/purpose at table, column, row level | Steps 2, 4, 5 | `facis.apisix` (table), restricted tables (column), `row_filter` + org_did validation (row), purpose deny; fixtures 70–81 |
 | 3. decisions logged; AI applies claims to prompt-volume + purpose | Steps 6, 8 | APISIX `http-logger` events, `ai_insight.opa_decision` with correlation id + policy version, 429 at gateway and at service |
 
@@ -219,13 +219,13 @@ ICAM with OCM W-Stack and PCM-Cloud.pdf` and `IoT-AI FAP Specifications.pdf`.
 
 | Clause | Text (abridged) | Where demonstrated |
 |---|---|---|
-| Flow D step 1 | "Clients call APISIX or Trino with the Keycloak token; machine clients use a token obtained with FapServiceCredential" | Step 2 (APISIX bearer), Step 7 (machine, JWT bearer grant) |
+| Flow D step 1 | "Clients call APISIX or Trino with the Keycloak token; machine clients use a token obtained with FapServiceCredential" | Step 2 (APISIX bearer), Step 7 (machine, token exchange at the guard) |
 | Flow D step 2 | "OPA evaluates role, organisation DID and purpose claims at table, column and row level" | Step 2/5: `facis.apisix` → `facis.lakehouse.read` (table), `restricted_tables` (column), `row_filter` + `valid_did` (row), `facis.ai_insight.allow` (purpose) |
 | Flow D step 3 / SRS §8.3 | "Every decision is logged; AI Processing applies the same claims to prompt-volume and purpose constraints" | Step 8 logs; Step 6 rate limits (per agreement) + bounded prompt volume (Trino fetch ≤ 1000 rows) + purpose allow-list |
 | FR-IAM-009 | "OPA bundle MUST evaluate VC-derived claims for Trino (table/column/row), APISIX routes, … and AI purpose constraints — one policy source for all planes" | single bundle `infrastructure/opa/bundle` queried by APISIX (`facis.apisix`), the AI path (`facis.ai_insight` + `facis.lakehouse.read`) and the guard/DSP (`facis.login`, `facis.negotiation`, …) |
 | FR-IAM-010 | "every OPA decision MUST emit structured JSON events with correlation IDs to the existing log stack" | Step 8: `ai_insight.opa_decision` events (correlationId, policyVersion, credential-free) + APISIX `http-logger` |
 | TC-GOV-001 | "Row/column filtering matches role; denied without VC" | Step 2: 401 without a valid token at APISIX; 403 via `facis.apisix` without matching claims; fixtures 72–77, 80–81 replay row/column/role matching |
-| FR-IAM-008 (machine identity) | "FapServiceCredential for machine clients; static long-lived secrets MUST NOT be used for lakehouse access" | Step 7: no password/secret on the data path, only the short-lived token exchanged from the `FapServiceCredential` |
+| FR-IAM-008 (machine identity) | "FapServiceCredential for machine clients; static long-lived secrets MUST NOT be used for lakehouse access" | Step 7: no password/secret on the data path, only the five-minute token the guard gives for a one-time presentation of the `FapServiceCredential` |
 | SRS §8.3 | "limiting prompt data volume or restricting LLM usage to approved purposes; Policy Agent evaluates usage constraints when accessing data in the data lake; rate limits per agreement" | Step 6: `limit-count` at APISIX + per-`sub\|agreement` limiter at the service; prompt volume bounded by the paginated gold fetch; purpose checked by `facis.ai_insight.allow` before any LLM call |
 
 ## Local simulation (laptop demo, no Trino/LLM)
@@ -347,7 +347,7 @@ curl -si -X POST http://localhost:8090/api/v1/insights/energy-summary \
   ORCE pods (nginx longest-prefix match); TLS 1.3 at the edge, same wildcard
   cert (`facis-wild`).
 - Tests: `npm run test:flows` in `services/ai-insight-service/orce` (117, incl.
-  `opa-gate.spec.js`, `trino-token-grant.spec.js`); `opa test infrastructure/opa/bundle`
+  `opa-gate.spec.js`, `bootstrap.spec.js`); `opa test infrastructure/opa/bundle`
   (77) and `infrastructure/opa/check-fixtures.sh` (35).
 - Local: no Trino/LLM on a laptop, so the 200 paths are validated on the
   cluster; locally you can replay the bundle (fixtures) and the flow tests, and

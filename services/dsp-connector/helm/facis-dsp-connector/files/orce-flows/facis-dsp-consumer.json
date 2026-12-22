@@ -11,7 +11,7 @@
         "type": "function",
         "z": "tab-dsp-consumer",
         "name": "validate request, prep POST /dsp/transfers",
-        "func": "function dspError(statusCode, code, reasons) {\n    msg.statusCode = statusCode;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = { '@context': 'https://w3id.org/dspace/2025/1/context.jsonld', '@type': 'dspace:Error', 'dspace:code': code, 'dspace:reason': reasons };\n    return msg;\n}\n\n// iam.issue refused: its own error, not a misleading one\nif (msg.iamIssueRejected) return [msg, null];\n\nconst body = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\nif (['providerBaseUrl', 'assetId', 'agreementId'].some((k) => !body[k] || typeof body[k] !== 'string')) {\n    return [dspError(422, 'invalid_request', ['providerBaseUrl, assetId, and agreementId are required']), null];\n}\n\nconst providerBaseUrl = body.providerBaseUrl.replace(/\\/$/, '');\nconst vp = msg.vpToken;\nmsg._dspConsumer = {\n    providerBaseUrl: providerBaseUrl,\n    assetId: body.assetId,\n    agreementId: body.agreementId,\n    windowFrom: body.windowFrom || '',\n    windowTo: body.windowTo || '',\n    vp: vp || ''\n};\nmsg.url = providerBaseUrl + '/dsp/transfers';\nmsg.method = 'POST';\nmsg.headers = { 'Content-Type': 'application/json' };\nif (vp) { msg.headers['Authorization'] = 'Bearer ' + vp; }\nmsg.payload = {\n    agreementId: body.agreementId,\n    assetId: body.assetId,\n    format: 'http-pull',\n    parameters: { windowFrom: msg._dspConsumer.windowFrom, windowTo: msg._dspConsumer.windowTo }\n};\nreturn [null, msg];\n",
+        "func": "function dspError(statusCode, code, reasons) {\n    msg.statusCode = statusCode;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = { '@context': 'https://w3id.org/dspace/2025/1/context.jsonld', '@type': 'dspace:Error', 'dspace:code': code, 'dspace:reason': reasons };\n    return msg;\n}\n\n// iam.issue refused: its own error, not a misleading one\nif (msg.iamIssueRejected) return [msg, null];\n\nconst body = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\nif (['providerBaseUrl', 'assetId', 'agreementId'].some((k) => !body[k] || typeof body[k] !== 'string')) {\n    return [dspError(422, 'invalid_request', ['providerBaseUrl, assetId, and agreementId are required']), null];\n}\n\nconst providerBaseUrl = body.providerBaseUrl.replace(/\\/$/, '');\nconst vp = msg.vpToken;\nmsg._dspConsumer = {\n    providerBaseUrl: providerBaseUrl,\n    assetId: body.assetId,\n    agreementId: body.agreementId,\n    windowFrom: body.windowFrom || '',\n    windowTo: body.windowTo || '',\n    vp: vp || ''\n};\nmsg.url = providerBaseUrl + '/dsp/transfers';\nmsg.method = 'POST';\nmsg.headers = { 'Content-Type': 'application/json' };\nif (msg._iamCorrelationId) msg.headers['X-Correlation-Id'] = msg._iamCorrelationId;\nif (vp) { msg.headers['Authorization'] = 'Bearer ' + vp; }\nmsg.payload = {\n    agreementId: body.agreementId,\n    assetId: body.assetId,\n    format: 'http-pull',\n    parameters: { windowFrom: msg._dspConsumer.windowFrom, windowTo: msg._dspConsumer.windowTo }\n};\nreturn [null, msg];\n",
         "outputs": 2,
         "timeout": "",
         "noerr": 0,
@@ -33,15 +33,58 @@
         "id": "dsp-consumer-prep-get-transfer-fn",
         "type": "function",
         "z": "tab-dsp-consumer",
-        "name": "validate transfer-create response, prep GET",
-        "func": "function dspError(statusCode, code, reasons) {\n    msg.statusCode = statusCode;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = { '@context': 'https://w3id.org/dspace/2025/1/context.jsonld', '@type': 'dspace:Error', 'dspace:code': code, 'dspace:reason': reasons };\n    return msg;\n}\n\nconst ok = msg.statusCode === 202 && msg.payload && typeof msg.payload === 'object' && typeof msg.payload.transferId === 'string';\nif (!ok) {\n    return [dspError(502, 'provider_transfer_create_failed', ['provider did not return a valid transferId', 'statusCode=' + msg.statusCode, 'payload=' + JSON.stringify(msg.payload)]), null];\n}\n\nmsg._dspConsumer.transferId = msg.payload.transferId;\nmsg.url = msg._dspConsumer.providerBaseUrl + '/dsp/transfers/' + encodeURIComponent(msg.payload.transferId);\nmsg.method = 'GET';\nmsg.payload = '';\nmsg.headers = { 'Content-Type': 'application/json' };\n// Belt-and-suspenders: reuse the SAME presentation made for the POST hop here\n// on the GET /dsp/transfers/:id hop, which is currently iam-ungated (its\n// handler is not iam.verify-wired), so its nonce is never recorded and cannot\n// trip replay_detected. IF that provider GET route is ever iam-gated, this hop\n// must have iam.issue make a FRESH presentation (new nonce) instead of reusing\n// msg._dspConsumer.vp — else the second use of the nonce is refused as a replay.\nconst vp = msg._dspConsumer.vp;\nif (vp) { msg.headers['Authorization'] = 'Bearer ' + vp; }\nreturn [null, msg];\n",
-        "outputs": 2,
+        "name": "validate transfer-create response",
+        "func": "function dspError(statusCode, code, reasons) {\n    msg.statusCode = statusCode;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = { '@context': 'https://w3id.org/dspace/2025/1/context.jsonld', '@type': 'dspace:Error', 'dspace:code': code, 'dspace:reason': reasons };\n    return msg;\n}\n\nconst ok = msg.statusCode === 202 && msg.payload && typeof msg.payload === 'object' && typeof msg.payload.transferId === 'string';\nif (!ok) {\n    return [dspError(502, 'provider_transfer_create_failed', ['provider did not return a valid transferId', 'statusCode=' + msg.statusCode, 'payload=' + JSON.stringify(msg.payload)]), null];\n}\n\nmsg._dspConsumer.transferId = msg.payload.transferId;\n// The provider refuses a presentation it has seen (replay_detected), so this second call\n// needs its own: iam.issue makes it for the provider's base URL. Without one on the first\n// call (DSP_IAM_ENFORCE=off), none here either.\n// Outputs: 1 = error, 2 = present first, 3 = straight to the call\ndelete msg.vpToken;\nmsg.payload = { providerBaseUrl: msg._dspConsumer.providerBaseUrl };\nreturn msg._dspConsumer.vp ? [null, msg, null] : [null, null, msg];\n",
+        "outputs": 3,
         "timeout": "",
         "noerr": 0,
         "initialize": "",
         "finalize": "",
         "libs": [],
         "x": 250,
+        "y": 160,
+        "wires": [
+            [
+                "dsp-consumer-response"
+            ],
+            [
+                "dsp-consumer-issue-call-get"
+            ],
+            [
+                "dsp-consumer-get-transfer-fn"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-consumer-issue-call-get",
+        "type": "link call",
+        "z": "tab-dsp-consumer",
+        "name": "iam.issue (new presentation)",
+        "links": [
+            "dsp-iam-issue-in"
+        ],
+        "timeout": "10",
+        "x": 470,
+        "y": 120,
+        "wires": [
+            [
+                "dsp-consumer-get-transfer-fn"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-consumer-get-transfer-fn",
+        "type": "function",
+        "z": "tab-dsp-consumer",
+        "name": "prep GET /dsp/transfers/:id",
+        "func": "// iam.issue refused: its own error\nif (msg.iamIssueRejected) return [msg, null];\nmsg.url = msg._dspConsumer.providerBaseUrl + '/dsp/transfers/' + encodeURIComponent(msg._dspConsumer.transferId);\nmsg.method = 'GET';\nmsg.payload = '';\nmsg.headers = { 'Content-Type': 'application/json' };\nif (msg._iamCorrelationId) msg.headers['X-Correlation-Id'] = msg._iamCorrelationId;\nif (msg.vpToken) msg.headers['Authorization'] = 'Bearer ' + msg.vpToken;\nreturn [null, msg];\n",
+        "outputs": 2,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 690,
         "y": 160,
         "wires": [
             [
@@ -57,7 +100,7 @@
         "type": "function",
         "z": "tab-dsp-consumer",
         "name": "validate transfer state, extract access.url",
-        "func": "function dspError(statusCode, code, reasons) {\n    msg.statusCode = statusCode;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = { '@context': 'https://w3id.org/dspace/2025/1/context.jsonld', '@type': 'dspace:Error', 'dspace:code': code, 'dspace:reason': reasons };\n    return msg;\n}\n\nconst transfer = msg.payload;\nif (!transfer || typeof transfer !== 'object' || transfer.state !== 'COMPLETED') {\n    return [dspError(502, 'provider_transfer_not_completed', ['transfer did not reach COMPLETED', 'state=' + (transfer && transfer.state)]), null];\n}\nif (transfer.format !== 'http-pull' || !transfer.access || !transfer.access.url) {\n    return [dspError(502, 'provider_access_object_missing', ['transfer has no http-pull access.url', 'format=' + transfer.format]), null];\n}\n\nmsg.url = transfer.access.url;\nmsg.method = 'GET';\nmsg.payload = '';\nreturn [null, msg];\n",
+        "func": "function dspError(statusCode, code, reasons) {\n    msg.statusCode = statusCode;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = { '@context': 'https://w3id.org/dspace/2025/1/context.jsonld', '@type': 'dspace:Error', 'dspace:code': code, 'dspace:reason': reasons };\n    return msg;\n}\n\nconst transfer = msg.payload;\nif (!transfer || typeof transfer !== 'object' || transfer.state !== 'COMPLETED') {\n    return [dspError(502, 'provider_transfer_not_completed', ['transfer did not reach COMPLETED', 'state=' + (transfer && transfer.state)]), null];\n}\nif (transfer.format !== 'http-pull' || !transfer.access || !transfer.access.url) {\n    return [dspError(502, 'provider_access_object_missing', ['transfer has no http-pull access.url', 'format=' + transfer.format]), null];\n}\n\nmsg.url = transfer.access.url;\nmsg.method = 'GET';\nmsg.payload = '';\nmsg.headers = {}; // not the headers of the provider's last answer\nif (msg._iamCorrelationId) msg.headers['X-Correlation-Id'] = msg._iamCorrelationId;\nreturn [null, msg];\n",
         "outputs": 2,
         "timeout": "",
         "noerr": 0,
@@ -143,7 +186,7 @@
         "type": "function",
         "z": "tab-dsp-consumer",
         "name": "operator only (admin token)",
-        "func": "// POST /dsp/ingest is an operator action on this connector: it makes it present\n// its credential to a provider and pull data. Admin only, as the credential\n// offers: Authorization: Bearer <DSP_ADMIN_TOKEN>; no token configured refuses\n// every call. DSP_IAM_ENFORCE=off (the evidence mode) skips the check.\n// Outputs: 1 = refused, 2 = go on.\nif ((env.get('DSP_IAM_ENFORCE') || 'enforce').toLowerCase() === 'off') return [null, msg];\nconst admin = env.get('DSP_ADMIN_TOKEN') || '';\nconst auth = ((msg.req && msg.req.headers) || {}).authorization || '';\nconst m = /^Bearer\\s+(\\S+)$/i.exec(auth.trim());\nconst given = m ? Buffer.from(m[1]) : Buffer.alloc(0);\nif (admin && given.length === Buffer.byteLength(admin) && crypto.timingSafeEqual(given, Buffer.from(admin))) return [null, msg];\nmsg.statusCode = 401;\nmsg.headers = { 'Content-Type': 'application/json', 'WWW-Authenticate': 'Bearer' };\nmsg.payload = { '@context': 'https://w3id.org/dspace/2025/1/context.jsonld', '@type': 'dspace:Error', 'dspace:code': 'unauthorized', 'dspace:reason': ['POST /dsp/ingest is an operator action: the admin token is required'] };\nreturn [msg, null];\n",
+        "func": "// One correlation id for the whole ingest: the caller's if it is a plain id, else a\n// new one; answered, logged and sent to the provider.\nconst reqHeaders = (msg.req && msg.req.headers) || {};\nconst cid = reqHeaders['x-correlation-id'];\nmsg._iamCorrelationId = (typeof cid === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(cid)) ? cid : crypto.randomUUID();\nif (msg.res && typeof msg.res.set === 'function') msg.res.set('X-Correlation-Id', msg._iamCorrelationId);\n\n// POST /dsp/ingest is an operator action on this connector: it makes it present\n// its credential to a provider and pull data. Admin only, as the credential\n// offers: Authorization: Bearer <DSP_ADMIN_TOKEN>; no token configured refuses\n// every call. DSP_IAM_ENFORCE=off (the evidence mode) skips the check.\n// Outputs: 1 = refused, 2 = go on.\nif ((env.get('DSP_IAM_ENFORCE') || 'enforce').toLowerCase() === 'off') return [null, msg];\nconst admin = env.get('DSP_ADMIN_TOKEN') || '';\nconst auth = ((msg.req && msg.req.headers) || {}).authorization || '';\nconst m = /^Bearer\\s+(\\S+)$/i.exec(auth.trim());\nconst given = m ? Buffer.from(m[1]) : Buffer.alloc(0);\nif (admin && given.length === Buffer.byteLength(admin) && crypto.timingSafeEqual(given, Buffer.from(admin))) return [null, msg];\nmsg.statusCode = 401;\nmsg.headers = { 'Content-Type': 'application/json', 'WWW-Authenticate': 'Bearer' };\nmsg.payload = { '@context': 'https://w3id.org/dspace/2025/1/context.jsonld', '@type': 'dspace:Error', 'dspace:code': 'unauthorized', 'dspace:reason': ['POST /dsp/ingest is an operator action: the admin token is required'] };\nreturn [msg, null];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,

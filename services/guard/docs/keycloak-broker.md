@@ -1,13 +1,16 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Keycloak as token issuer, with the guard as its wallet login
 
-The web applications can get their tokens from either of two issuers, chosen at deployment:
+**Keycloak mode is the reference deployment**: on the FACIS integration instance every access
+token, of people and of services, is issued by Keycloak (TC-ACC-001). The guard can also issue
+the tokens itself, for an installation without Keycloak. The choice is made at deployment, for
+all applications, the data gateway and Trino together:
 
-- **Guard mode** (the default): application → guard (Hydra) → W-Stack verifier. The guard
-  issues the tokens.
-- **Keycloak mode**: application → Keycloak → guard, as an OpenID Connect identity provider of
+- **Keycloak mode** (reference): application → Keycloak → guard, as an OpenID Connect identity provider of
   the realm → W-Stack verifier. Keycloak issues the tokens. It copies `org_did`, `roles` and
-  `purpose` from the guard's ID token.
+  `purpose` from the guard's ID token. Services: below, "Services".
+- **Guard mode** (no Keycloak): application → guard (Hydra) → W-Stack verifier. The guard issues
+  the tokens.
 
 In both modes the guard is the only component that asks for the presentation (OID4VP), checks it
 with the W-Stack verifier, reads the status list, applies the login policy and the lockout.
@@ -21,6 +24,26 @@ quickstart's test user, service accounts) stays as it is, next to it: a password
 Keycloak session, would otherwise give tokens without the wallet, and a revoked credential would
 not stop them. `setup-broker.sh` refuses a realm where a user has a password.
 
+## One realm, several participants
+
+The realm belongs to one FAP installation, not to the federation:
+
+- **Each participant keeps its own identity**: its `did:web`, its credential issuer, its wallet
+  and its keys. Keycloak holds none of them.
+- **Between participants no Keycloak token is used.** Connectors trust each other through the
+  Dataspace Protocol and participant credentials (DCP), checked against the issuer's DID.
+- **A person of any trusted participant can log in** with the credential of their own
+  organisation. The guard checks that this issuer may speak for that organisation
+  (`trusted_issuers` in the login policy data); Keycloak then issues a token of this installation
+  with their `org_did`. Policies decide on `org_did`, roles and purpose together.
+- **A new participant** means one entry in `trusted_issuers` and the issuer's origins in the
+  guard's settings. Nothing changes in the realm, and no account is created by hand.
+- **An application that belongs to one participant** says so with `APP_ALLOWED_ORGS`: role names
+  are shared by all participants, so without it an administrator of another organisation is an
+  administrator there too. Set it for an application that gives the same rights to everybody it
+  lets in (NiFi).
+- A participant that runs its own FAP has its own guard and its own realm.
+
 ## What changes in Keycloak mode
 
 | | Guard mode | Keycloak mode |
@@ -31,7 +54,8 @@ not stop them. `setup-broker.sh` refuses a realm where a user has a password.
 | `roles`, `org_did`, `purpose` | top level, from the credential | top level, from the credential (realm roles and user attributes, rewritten at every login) |
 | Lifetime | 5 minutes, no refresh token | 5 minutes, no refresh or offline token (set per client) |
 | Who the guard sees as client | each application | Keycloak (`facis-keycloak-broker`) |
-| Per-application role check at login | the guard's policy data, per client | the guard's policy data allows the roles of all applications behind Keycloak; each application (the AI Insight service: `AI_INSIGHT_POLICY__REQUIRED_ROLES`) checks its own |
+| Per-application check at login | the guard's policy data, per client | the realm, per client: `APP_ALLOWED_ROLES`, `APP_ALLOWED_ORGS`. The guard's policy data allows the roles of all applications behind Keycloak |
+| Services (`FapServiceCredential`) | `sub` = service DID | `azp` = service DID; `sub` is Keycloak's user id |
 
 The applications need no code change: the AI Insight UI and service read the issuer, the JWKS,
 the audience and the roles claim from their settings (below).
@@ -78,7 +102,19 @@ GUARD_ISSUER=https://login.fap-iotai.example.org/ \
 GUARD_CLIENT_SECRET_FILE=/private/guard-broker-secret \
 APP_CLIENT_ID=facis-ai-insight-ui \
 APP_REDIRECT_URIS='https://fap-iotai.example.org/orce/aiInsight/*' \
+APP_AUDIENCE=facis-ai-insight,facis-lakehouse-api \
+APP_ALLOWED_ROLES=administrator,data_scientist,data_analyst \
   services/guard/keycloak/setup-broker.sh
+```
+
+Run it once per application. A web application with a server side (NiFi, Superset) is a
+confidential client: `APP_CLIENT_SECRET_FILE`, the same secret as in that application. For NiFi:
+
+```bash
+APP_CLIENT_ID=facis-nifi APP_CLIENT_SECRET_FILE=/private/nifi-client-secret APP_AUDIENCE= \
+APP_ALLOWED_ROLES=administrator APP_ALLOWED_ORGS=did:web:org-a.example.org \
+APP_REDIRECT_URIS=https://nifi.example.org:443/nifi-api/access/oidc/callback \
+APP_POST_LOGOUT_URIS=https://nifi.example.org:443/nifi/logout-complete \
 ```
 
 It sets up, in the realm:
@@ -113,16 +149,27 @@ It sets up, in the realm:
   - No account is linked on an e-mail address or a username.
   - A person who reinstalls their wallet has a new key, so a new holder DID: they get a new
     Keycloak user, with the roles of the credential they present. The former user stays, unused.
+- **Who may log in to which application** (flow "facis-guard application roles"). It runs after
+  every wallet login, on what the credential just said. For each application with
+  `APP_ALLOWED_ROLES` or `APP_ALLOWED_ORGS` it refuses everybody else, with a page that says
+  why. While a rule is rebuilt, its client is disabled, and a client is only enabled as the last
+  step, once its rule applies: a run that stops halfway leaves the application closed. A rule goes
+  only with the value `any`, never by leaving the variable out; the same holds for the client's
+  secret (`APP_PUBLIC=1`). These rules belong to this identity provider: the script refuses a realm
+  that has another one enabled.
 - **The application's client.**
-  - Public, with PKCE. The script marks the clients it manages, and refuses an existing client it
+  - Public, or confidential with a secret; with PKCE. The script marks the clients it manages, and refuses an existing client it
     didn't set up (`ADOPT_CLIENT=1` takes it over). A re-run keeps the settings it doesn't set.
   - Its tokens carry `roles` (the five FAP roles only: the client's role scope leaves out
     Keycloak's defaults), `org_did`, `purpose` and `holder_did` at the top level, plus the API
-    audience (`facis-ai-insight`).
+    audiences (`APP_AUDIENCE`).
+  - `lakehouse_user` says all of it in one value, `<DID>|<organisation>|<roles>|<purposes>`: Trino
+    takes it as its user name, the only thing its policy sees. The guard writes it for a person,
+    `setup-services.sh` for a service.
   - Access token and client session: 5 minutes. No refresh token, and the `offline_access`
     scope is removed.
-- **The five realm roles, and the user profile attributes** `org_did`, `purpose` and
-  `holder_did`, visible and editable by administrators only.
+- **The five realm roles, and the user profile attributes** `org_did`, `purpose`, `holder_did` and
+  `lakehouse_user`, visible and editable by administrators only.
 
 A re-run repairs what differs: the flows get back their single execution, the realm settings,
 actions and default roles are set again.
@@ -155,6 +202,42 @@ the status list and the login policy, so the revocation below holds the same way
 
 Switching back to guard mode means changing these settings back. The guard keeps serving its own
 clients all along: both modes can run side by side, one application each.
+
+## Services
+
+A service (connector, AI Insight, lakehouse jobs, NiFi, Superset) has no password, client secret
+or key. It presents its `FapServiceCredential` to the guard (`POST /guard/service/token`, see
+[service identity](../../service-identity/README.md)) and gets a Keycloak token:
+
+1. the guard checks the presentation, the status list and the policy `facis.service`;
+2. OpenBao signs a client assertion (`private_key_jwt`) for the guard's pod, with a key that
+   never leaves it;
+3. Keycloak opens the service account of that service (the client named after its DID) and
+   issues the token: `azp` = service DID, `org_did`, `roles`, `purpose`, 5 minutes;
+4. the guard compares the token with the credential. An account that holds more than the
+   credential, or another organisation, gives no token.
+
+The accounts can't be opened any other way: they accept no secret and no password, and the
+service's own key is refused.
+
+```bash
+KC_URL=https://keycloak.example.org KC_REALM=facis-wallet \
+KC_ADMIN_CLIENT_ID=<admin client> KC_ADMIN_CLIENT_SECRET_FILE=/private/kc-admin-secret \
+SERVICES_FILE=services.json GUARD_SERVICE_JWK_FILE=guard-service-key.jwk \
+  services/guard/keycloak/setup-services.sh
+```
+
+`services.json` is the register of the policy data (`data.facis.login_config.services`), so one
+file decides both. A service taken out of it is disabled at the next run. The chart settings are
+under `serviceLogin.keycloak`; the OpenBao role must be bound to the ServiceAccount
+`<release>-login`, with `token_num_uses=1` and a policy that allows
+`<mount>/sign/<key>/sha2-256` only.
+
+## Tests
+
+- `keycloak/tests/realm.test.js`: both scripts against a real, empty Keycloak (logins, roles and
+  organisations per application, service accounts, refusals). Its header says how to run it.
+- `local/keycloak-e2e.sh`: the wallet login through Keycloak on a local cluster.
 
 ## Manual test (local, for a human tester)
 
@@ -284,13 +367,18 @@ credential is real and its revocation can be timed:
 | "Invalid token issuer" in Keycloak's log | `GUARD_ISSUER` must be the guard's issuer exactly, with the trailing slash |
 | `setup-broker.sh`: "user ... has a password" | The realm has password logins: wallet logins need a realm of their own (`KC_REALM`, default `facis-wallet`) |
 | `setup-broker.sh`: "client ... was not set up by this script" | A client of that id exists in the realm: `ADOPT_CLIENT=1` takes it over, or choose another `APP_CLIENT_ID` |
+| `setup-broker.sh`: "... is not given" | The application has a rule: repeat it, or say `any` to open the application |
+| `setup-broker.sh`: "other identity providers enabled" | Disable them, or use a realm of its own: the rules per application would not apply to their logins |
 | Keycloak's log shows a call to the guard timing out | With an in-cluster `GUARD_BACKCHANNEL_URL`, the guard's network policy must admit Keycloak: `networkPolicy.publicFrom` |
 | `keycloak-e2e.sh` says the guard uses a real verifier | It runs at level 1 only; at level 2 follow parts A–D by hand |
 
 ## Limits
 
+- **A holder DID of more than 255 characters cannot log in**: it is the Keycloak username. A `did:jwk`
+  of a P-256 key has about 200.
 - **The guard can't check roles per application** behind Keycloak, because it sees only
-  Keycloak as its client. Each application keeps its own role check.
+  Keycloak as its client. The realm does it (`APP_ALLOWED_ROLES`): a client added without it
+  admits every role the guard lets through.
 - **Logout.** Logging out of Keycloak doesn't call the guard: the identity provider has no logout
   URL. With the guard's remembered login off, there is nothing to end there. With it on, the
   remembered login lasts until its window ends, so a login right after a Keycloak logout, in the
@@ -300,7 +388,7 @@ credential is real and its revocation can be timed:
   They can't log in again without a valid credential, but an administrator may want to clean
   them up from time to time (a reinstalled wallet leaves one behind).
 - **Roles per credential, not per application.** Keycloak keeps every FAP role the credential
-  holds, whatever the application: which roles an application accepts stays that application's
+  holds, whatever the application: once let in, what each role may do stays that application's
   check. The guard's policy data for Keycloak's client only decides whether the login is allowed
   (one allowed role is enough); it doesn't filter the roles that come through.
 - **The username is the holder's DID**, and Keycloak's usernames hold at most 255 characters. A

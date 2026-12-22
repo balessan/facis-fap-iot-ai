@@ -196,9 +196,8 @@ dsp:
       keyNamespace: ""
       keyGroup: "default"
       key: ""
-  # -- Trino connection used by facis-dsp-data.json's data-serving query.
-  #    Same physical Trino coordinator + demo credentials already used by
-  #    infrastructure/lakehouse/setup_nifi.py (same trino-users Secret).
+  # -- Trino connection used by facis-dsp-data.json's data-serving query. The
+  #    connector logs in with its service identity (dsp.serviceIdentity), no password.
   trino:
     # -- The Trino coordinator runs on a separate Stackable cluster; its
     #    internal DNS name (trino-coordinator.stackable.svc.cluster.local)
@@ -207,17 +206,30 @@ dsp:
     #    coordinator address.
     url: https://212.132.83.150:8443
     catalog: fap-iotai-stackable
-    user: admin
     # -- How long the connector waits for a query in all. Past it, /api/data answers
     #    504 data_source_timeout and the catalogue keeps its current entries. Stay below
     #    the read timeouts of the proxies in front: 115 s in infrastructure/apisix,
     #    120 s in infrastructure/ingress. Not above 0 and below 115: 100, with a warning.
     timeoutSeconds: 100
-    # -- Must match the live cluster's trino-users Secret password (see
-    #    infrastructure/lakehouse/setup_nifi.py's TRINO_PASSWORD).
-    #    Left blank by default — set via --set or a values override file,
-    #    never commit the real value here.
-    password: ""
+  # -- How the connector logs in to the lakehouse (FR-IAM-008): with its own
+  #    FapServiceCredential, exchanged at the guard for a token of a few minutes. No
+  #    password. See services/service-identity/README.md.
+  serviceIdentity:
+    # -- The guard's token endpoint, https://<guard>/guard/service/token.
+    tokenUrl: ""
+    audience: facis-lakehouse
+    # -- Secret with the key "credential": the SD-JWT VC issued to this connector.
+    credentialSecret: ""
+    openbao:
+      address: ""
+      authMount: kubernetes
+      # -- Kubernetes auth role bound to this release's ServiceAccount; its policy allows
+      #    signing with the key below and nothing else.
+      role: ""
+      # -- <transit mount>/<key>, e.g. ocm-wstack/org-a/svc-dsp-connector
+      key: ""
+      # -- Audience of the pod's identity token; the role must require it.
+      audience: openbao
   # -- Kafka topic this connector's consumer-side ingest flow (NF-2,
   #    facis-dsp-consumer.json) publishes Bronze envelopes to.
   ingestTopic: dsp.ingest.raw

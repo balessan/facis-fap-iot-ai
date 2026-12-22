@@ -3,6 +3,7 @@
 {{- $lp := .Values.loginProvider }}
 {{- if not (regexMatch "^[1-9][0-9]*$" (toString $lp.requestTimeoutSeconds)) }}{{ fail "loginProvider.requestTimeoutSeconds must be a whole number of seconds, 1 or more" }}{{ end }}
 {{- $v := $lp.verifier }}
+{{- $kcServices := and .Values.serviceLogin.enabled .Values.serviceLogin.keycloak.issuer }}
 {{- if not $lp.statusListOrigins }}{{ fail "loginProvider.statusListOrigins is required (the status list origins of the trusted issuers)" }}{{ end }}
 {{- if eq $v.api "cvs-1.3" }}{{ $_ := required "loginProvider.verifier.permissionSet is required with api cvs-1.3" $v.permissionSet }}{{ end }}
 {{- if eq $v.api "cvs-1.2" }}{{ $_ := required "loginProvider.verifier.policyId is required with api cvs-1.2" $v.policyId }}{{ $_ := required "loginProvider.verifier.clientId is required with api cvs-1.2" $v.clientId }}{{ end }}
@@ -51,7 +52,40 @@ data:
   GUARD_LOCKOUT_MAX_FAILURES: {{ $lp.lockout.maxFailures | quote }}
   GUARD_LOCKOUT_WINDOW_SECONDS: {{ $lp.lockout.windowSeconds | quote }}
   GUARD_LOCKOUT_SECONDS: {{ $lp.lockout.seconds | quote }}
+  {{- with .Values.serviceLogin }}
+  {{- if .enabled }}
+  {{- if not .vcts }}{{ fail "serviceLogin.vcts is required (the FapServiceCredential type of each trusted issuer)" }}{{ end }}
+  GUARD_SERVICE_VCTS: {{ join "," .vcts | quote }}
+  GUARD_SERVICE_AUDIENCES: {{ join "," .audiences | quote }}
+  {{- if .keycloak.issuer }}
+  GUARD_SERVICE_KEYCLOAK_ISSUER: {{ .keycloak.issuer | quote }}
+  GUARD_SERVICE_KEYCLOAK_TOKEN_URL: {{ .keycloak.tokenUrl | quote }}
+  GUARD_SERVICE_BAO_ADDR: {{ required "serviceLogin.keycloak.openbao.address is required" .keycloak.openbao.address | quote }}
+  GUARD_SERVICE_BAO_AUTH: {{ .keycloak.openbao.authMount | quote }}
+  GUARD_SERVICE_BAO_ROLE: {{ required "serviceLogin.keycloak.openbao.role is required" .keycloak.openbao.role | quote }}
+  GUARD_SERVICE_KEY: {{ required "serviceLogin.keycloak.openbao.key is required" .keycloak.openbao.key | quote }}
+  GUARD_SERVICE_KEY_ID: {{ required "serviceLogin.keycloak.openbao.keyId is required" .keycloak.openbao.keyId | quote }}
+  GUARD_SERVICE_K8S_TOKEN_FILE: /var/run/facis-guard/token
+  {{- else }}
+  GUARD_SERVICE_CLIENT_ID: {{ .clientId | quote }}
+  {{- end }}
+  GUARD_SERVICE_TOKEN_URL: {{ printf "%s/guard/service/token" (include "facis-guard.publicUrl" $) | quote }}
+  GUARD_SERVICE_POLICY_URL: {{ include "facis-guard.policyUrl" $ | replace "/facis/login/allow" "/facis/service/allow" | quote }}
+  GUARD_HYDRA_PUBLIC_URL: {{ printf "http://%s-hydra-public:4444" $full | quote }}
+  {{- end }}
+  {{- end }}
   GUARD_TRUSTED_PROXY_HOPS: {{ $lp.trustedProxyHops | quote }}
+{{- if $kcServices }}
+---
+# opens the guard's OpenBao role, nothing else (no token of the Kubernetes API)
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $full }}-login
+  labels:
+    {{- include "facis-guard.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -82,9 +116,12 @@ spec:
         checksum/env: {{ toJson $lp | sha256sum | trunc 16 }}
         # the env ConfigMap also takes the client list, the policy URL and the dev
         # switch from outside loginProvider: a change there must restart the pod too
-        checksum/env-shared: {{ list (include "facis-guard.clientIds" .) (include "facis-guard.policyUrl" .) (toJson .Values.dev) | toJson | sha256sum | trunc 16 }}
+        checksum/env-shared: {{ list (include "facis-guard.clientIds" .) (include "facis-guard.policyUrl" .) (toJson .Values.dev) (toJson .Values.serviceLogin) | toJson | sha256sum | trunc 16 }}
     spec:
       automountServiceAccountToken: false
+      {{- if $kcServices }}
+      serviceAccountName: {{ $full }}-login
+      {{- end }}
       securityContext:
         fsGroup: 1000
         seccompProfile: { type: RuntimeDefault }
@@ -171,6 +208,9 @@ spec:
             capabilities: { drop: [ALL] }
           volumeMounts:
             - { name: data, mountPath: /data }
+            {{- if $kcServices }}
+            - { name: identity, mountPath: /var/run/facis-guard, readOnly: true }
+            {{- end }}
             {{- if $lp.caBundle.configMap }}
             - { name: ca, mountPath: /etc/guard-ca, readOnly: true }
             {{- end }}
@@ -178,6 +218,12 @@ spec:
       volumes:
         - name: data
           emptyDir: {}
+        {{- if $kcServices }}
+        - name: identity
+          projected:
+            sources:
+              - serviceAccountToken: { path: token, audience: {{ required "serviceLogin.keycloak.openbao.audience is required" .Values.serviceLogin.keycloak.openbao.audience | quote }}, expirationSeconds: 600 }
+        {{- end }}
         - name: flows
           configMap:
             name: {{ $full }}-login-flows

@@ -83,17 +83,13 @@ These are set in the **ORCE (Node-RED) container** and are referenced by the Nod
 |---|---|---|---|
 | `AI_INSIGHT_BASE_URL` | Yes | `http://ai-insight-service:8080` | Base URL of the AI Insight FastAPI service. Used by Tab 1 (Proxy) to call `/api/v1/insights/{promptId}`. |
 
-### 3.2 Keycloak / OIDC
+### 3.2 Service login to Trino
 
-These credentials are used by **Tab 3 (Trino Query)** to acquire OIDC tokens for Trino authentication.
+Used by **Tab 3 (Trino Query)**.
 
 | Variable | Required | Example | Description |
 |---|---|---|---|
-| `FACIS_KEYCLOAK_URL` | Yes | `https://identity.facis.cloud/realms/facis/protocol/openid-connect/token` | Keycloak token endpoint. Format: `{keycloak-url}/realms/{realm}/protocol/openid-connect/token` |
-| `FACIS_OIDC_CLIENT_ID` | Yes | `trino` | OIDC client ID for Trino authentication. Must be registered in Keycloak with password grant enabled. |
-| `FACIS_OIDC_CLIENT_SECRET` | Yes | `secret-key-xxx` | OIDC client secret. Store in Kubernetes Secret. |
-| `FACIS_OIDC_USERNAME` | Yes | `trino-user` | Username for the password grant flow. Typically a service account. |
-| `FACIS_OIDC_PASSWORD` | Yes | `password-xxx` | Password for the password grant flow. Store in Kubernetes Secret. |
+| `FACIS_SERVICE_*` | Yes | see the README | The service's own login to Trino, no password: `services/service-identity/README.md` |
 
 ### 3.3 Trino / Gold Layer
 
@@ -283,7 +279,10 @@ The frontend displays this as an error toast.
 ### 6.1 Browser Authentication (through the guard)
 
 The UI logs in through the guard (`services/guard`): the user presents a role credential from a
-wallet on the guard's login page, and the guard issues the tokens.
+wallet on the guard's login page. In the reference deployment `VITE_OIDC_ISSUER` is the Keycloak
+realm `facis-wallet`: Keycloak sends the browser to the guard and issues the tokens
+([Keycloak mode](../../../guard/docs/keycloak-broker.md)). Without Keycloak it is the guard's
+address, as below.
 
 1. **Before the app mounts:** without an unexpired session, the browser goes to the guard's
    authorization endpoint (code + PKCE `S256`, `state`, `nonce`, `audience=VITE_OIDC_AUDIENCE`)
@@ -301,35 +300,9 @@ redirect URI and post-logout redirect URI = the UI's URL (for example
 `https://fap-iotai.facis.cloud/orce/aiInsight/`), audience `facis-ai-insight`, and the UI's origin in
 `allowedCorsOrigins`: the token endpoint is called from the browser.
 
-### 6.2 Backend OIDC (Password Grant)
+### 6.2 Backend login to Trino
 
-**Tab 3 (Trino Query)** uses Keycloak's password grant to acquire service-account tokens:
-
-```bash
-curl -X POST $FACIS_KEYCLOAK_URL \
-  -d "client_id=$FACIS_OIDC_CLIENT_ID" \
-  -d "client_secret=$FACIS_OIDC_CLIENT_SECRET" \
-  -d "grant_type=password" \
-  -d "username=$FACIS_OIDC_USERNAME" \
-  -d "password=$FACIS_OIDC_PASSWORD"
-```
-
-Response:
-
-```json
-{
-    "access_token": "eyJhbGciOiJSUzI1NiIs...",
-    "token_type": "Bearer",
-    "expires_in": 300
-}
-```
-
-**Keycloak client configuration (for service account):**
-- Client ID: `trino` (or `FACIS_OIDC_CLIENT_ID`)
-- Client Authentication: **ON** (confidential client)
-- Service Account Enabled: **ON**
-- Valid Scopes: At minimum, the default scope
-- Credentials: Store the client secret in Kubernetes Secret
+**Tab 3 (Trino Query)** logs in to Trino with the service's own `FapServiceCredential` and a token of five minutes: `services/service-identity/README.md`.
 
 ---
 
@@ -412,7 +385,7 @@ These are injected as environment variables into the ORCE Deployment.
 
 ### 8.2 Transport Security
 
-- **HTTPS for all external APIs:** Set `FACIS_KEYCLOAK_URL` and custom LLM endpoints to `https://` URLs.
+- **HTTPS for all external APIs:** Set `FACIS_SERVICE_TOKEN_URL` and custom LLM endpoints to `https://` URLs.
 - **HTTPS for Trino in production:** Set `FACIS_TRINO_HTTP_SCHEME=https` and `FACIS_TRINO_PORT=8443`.
 - **SSL certificate verification:** Ensure `FACIS_TRINO_VERIFY_SSL=true` or point to a CA bundle.
 
@@ -420,7 +393,7 @@ These are injected as environment variables into the ORCE Deployment.
 
 - **Use service accounts for backend OIDC flows** (Tab 3), not user credentials.
 - **Rotate OIDC client secrets regularly** (at least every 90 days).
-- **Never log** password grant credentials; if logging is necessary, redact the password field.
+- **Never log** tokens or credentials.
 
 ### 8.4 LLM API Keys
 

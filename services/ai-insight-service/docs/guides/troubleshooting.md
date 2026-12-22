@@ -90,28 +90,17 @@
 
 ### Problem: OIDC Token Exchange Failure
 
-**The symptom:** Service fails to connect to Trino with error "OIDC token response does not include access_token" or "Trino OIDC password flow requires...".
+**The symptom:** the service gets no token for Trino, and no Trino query starts.
 
-**The cause:** The token endpoint rejected the credentials (wrong username, password, client_id, or client_secret). The client calls the OIDC token endpoint with a password grant (`grant_type=password`) and extracts the `access_token` field. If the response doesn't include `access_token`, it fails.
+**The cause:** one step of the service login fails: OpenBao, or the guard's token endpoint.
 
 **The fix:**
-1. Verify all OIDC credentials are set:
-   - `TRINO_OIDC_TOKEN_URL` — OIDC token endpoint (e.g., Keycloak)
-   - `TRINO_OIDC_CLIENT_ID` — OIDC client identifier
-   - `TRINO_OIDC_CLIENT_SECRET` — OIDC client secret
-   - `TRINO_OIDC_USERNAME` — Trino username
-   - `TRINO_OIDC_PASSWORD` — Trino password
-2. Test the token endpoint manually:
-   ```bash
-   curl -X POST \
-     -d "grant_type=password&client_id=<id>&client_secret=<secret>&username=<user>&password=<pass>" \
-     <OIDC_TOKEN_URL>
-   ```
-   Look for `"access_token"` in the response.
-3. If the token endpoint returns an error, check credentials with your identity provider
-4. Restart the service
+1. Check that the `FACIS_SERVICE_*` settings are set and that the credential file is mounted (`services/service-identity/README.md`)
+2. OpenBao refuses the login: the role must be bound to the pod's ServiceAccount and namespace, with audience `openbao`
+3. The guard answers `invalid_grant`: the credential is expired, revoked, or not bound to the service's key
+4. The guard answers `invalid_target`: the audience is not allowed for this service in the policy data
 
-**Expected result:** OIDC token is obtained successfully. Trino queries proceed with JWT authentication.
+**Expected result:** the service gets a token of five minutes, and Trino accepts it.
 
 ---
 
@@ -119,34 +108,26 @@
 
 **The symptom:** After working for hours, Trino queries start failing with "JWT token is expired" or similar auth error.
 
-**The cause:** OIDC tokens have expiration times (typically 1 hour). The client fetches a fresh token on each Trino connection attempt, but if the service caches the connection, it may reuse an expired token.
+**The cause:** the guard's tokens last five minutes. The service asks for a new one before the old one expires.
 
 **The fix:**
-1. Check Trino connection caching (should be minimal for token-based auth)
-2. Ensure token refresh happens on each Trino query attempt
-3. Restart the service to clear any stale connections
-4. Increase OIDC token TTL with your identity provider if possible
+1. Compare the clocks of the guard, Trino and the service
+2. Check that the guard answers (`FACIS_SERVICE_TOKEN_URL`)
 
-**Expected result:** Fresh tokens are obtained on each connection. Trino queries continue working over extended periods.
+**Expected result:** queries continue over extended periods.
 
 ---
 
 ### Problem: CA Certificate Verification Failure
 
-**The symptom:** OIDC token request fails with "SSL: CERTIFICATE_VERIFY_FAILED" or "certificate verify failed".
+**The symptom:** the call to the guard, OpenBao or Trino fails with a certificate verification error.
 
-**The cause:** The OIDC token endpoint uses HTTPS with a certificate (self-signed or internal CA). The client verifies the certificate by default. If the CA certificate is not in the system trust store, verification fails.
+**The cause:** the certificate comes from a CA that Node.js does not know.
 
 **The fix:**
-1. Provide the CA certificate path:
-   ```bash
-   export TRINO_OIDC_VERIFY="/path/to/ca.crt"
-   ```
-2. Or disable verification (test only):
-   ```bash
-   export TRINO_OIDC_VERIFY=false
-   ```
-3. Verify the path exists: `ls -la /path/to/ca.crt`
+1. Mount the CA certificate and set `NODE_EXTRA_CA_CERTS` to its path
+2. Verify the path exists: `ls -la /path/to/ca.crt`
+3. Keep the verification on
 4. Restart the service
 
 **Expected result:** Token endpoint requests succeed with proper certificate validation.
@@ -580,10 +561,9 @@ curl -X POST \
 ### Test Trino Connection
 
 ```bash
-# Can we get an OIDC token?
-curl -X POST \
-  -d "grant_type=password&client_id=$TRINO_OIDC_CLIENT_ID&client_secret=$TRINO_OIDC_CLIENT_SECRET&username=$TRINO_OIDC_USERNAME&password=$TRINO_OIDC_PASSWORD" \
-  "$TRINO_OIDC_TOKEN_URL"
+# Does Trino answer? 401 is expected without a token
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -d 'SELECT 1' \
+  "https://$AI_INSIGHT_TRINO__HOST:$AI_INSIGHT_TRINO__PORT/v1/statement"
 ```
 
 ### Test Redis Connection

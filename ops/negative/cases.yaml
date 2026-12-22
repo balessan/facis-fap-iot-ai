@@ -1535,9 +1535,6 @@ cases:
       - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
         test: "correlation id: a caller's value that is not a plain id is not echoed or logged"
     live: planned
-    gap:
-      reason: fn_auth_prep echoes x-correlation-id in X-Correlation-Id and writes it to every audit event without checking its form or length
-      owner: ai-insight
 
   - id: NEG-AI-027
     title: AI Insight request with SQL in the time bounds

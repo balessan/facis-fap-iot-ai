@@ -38,6 +38,10 @@ else
     echo "warn: ${ORCE_DIR}/config/datasets.json not found — catalogue tab will serve empty list" >&2
 fi
 
+if [[ -f "${ORCE_DIR}/config/contracts.json" ]]; then
+    cp -v "${ORCE_DIR}/config/contracts.json" "${CONFIG_DEST}/contracts.json"
+fi
+
 echo
 echo "Synced flows to ${FLOWS_DEST}"
 ls -1 "${FLOWS_DEST}"/*.json | sed 's|.*/|  |'

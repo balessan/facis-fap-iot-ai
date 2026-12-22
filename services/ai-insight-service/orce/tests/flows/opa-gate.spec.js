@@ -28,7 +28,8 @@ const READS = [{ layer: "gold", table: "net_grid_hourly", columns: ["hour", "net
 
 function opaMock(handler) {
     const calls = [];
-    const client = async (p, b) => { calls.push({ path: p, input: b.input }); return handler(p, b); };
+    // the correlation id is not a claim: compared apart (correlation-id.spec.js)
+    const client = async (p, b) => { const { correlation_id, ...input } = b.input; calls.push({ path: p, input, correlation_id }); return handler(p, b); };
     return { client, calls };
 }
 
@@ -140,7 +141,8 @@ test(`opa gate ${NODE}: real http/https client reaches a live OPA stub (no _opaC
         let b = "";
         req.on("data", (c) => { b += c; });
         req.on("end", () => {
-            calls.push({ path: req.url, input: JSON.parse(b).input });
+            const { correlation_id, ...claims } = JSON.parse(b).input;
+            calls.push({ path: req.url, input: claims, correlation_id });
             const allow = req.url.includes("ai_insight") || req.url.includes("lakehouse");
             res.writeHead(200, { "content-type": "application/json" });
             res.end(JSON.stringify({ result: { allow, reason: allow ? "ok" : "no", predicate: "" } }));
@@ -175,6 +177,7 @@ test(`opa gate ${NODE}: real http/https client reaches a live OPA stub (no _opaC
         const events = r.warnings.map((w) => { try { return JSON.parse(w); } catch { return null; } })
             .filter((e) => e && e.event === "ai_insight.opa_decision");
         assert.equal(events.length, 2);
+        assert.ok(calls.every((c) => c.correlation_id === "corr-real-1"));
         assert.ok(events.every((e) => e.correlationId === "corr-real-1" && e.policyVersion === "stub-1"));
     } finally {
         stub.close();

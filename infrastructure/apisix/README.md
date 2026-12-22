@@ -9,8 +9,9 @@ Adds the API gateway that the SRS names as the lakehouse's REST interface
   `openid-connect` plugin (bearer_only) authenticates every request; no valid
   token, no route (401). **Trusted issuer is a deploy-time setting** in the
   route manifest: a deploy-time value with **no default** — set it to the
-  guard's public endpoint (PR #27 login provider, flat `roles` claim — see
-  `docs/architecture/icam-target-architecture.md` §5) or to the Keycloak realm.
+  Keycloak realm of the wallet login (`https://<keycloak>/realms/facis-wallet`, see
+  [Keycloak mode](../../services/guard/docs/keycloak-broker.md)), or to the guard's public
+  endpoint in an installation without Keycloak.
   The egress NetworkPolicy in `apisix.yaml` has a matching rule for the guard
   namespace (adjust namespace/port to the deployed issuer).
 - **FR-IAM-009 (MUST)** — "OPA MUST evaluate VC-derived claims for … APISIX

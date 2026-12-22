@@ -124,8 +124,8 @@ test('administration: the administrator role of the verified caller, before anyt
 });
 
 const TRINO = TAB('3-Trino-Query.json');
-async function sql(details, payload) {
-    const r = await runNode(TRINO, 'execute-trino-sql', { msg: { _fap: true, _socketId: 'sock', payload: payload || { access_token: 't' }, originalTrinoRequest: { recordDetails: details } }, env: {} });
+async function sql(details, trinoAuth) {
+    const r = await runNode(TRINO, 'execute-trino-sql', { msg: { _fap: true, _socketId: 'sock', trinoAuth: trinoAuth === undefined ? { access_token: 't', user: 'did:web:svc' } : trinoAuth, originalTrinoRequest: { recordDetails: details } }, env: {} });
     return r.result;
 }
 test('trino.query: named queries only, no SQL and no SQL fragments from the client', async () => {
@@ -138,7 +138,7 @@ test('trino.query: named queries only, no SQL and no SQL fragments from the clie
         assert.equal(r[1]._result.ok, false);
         assert.equal(r[1]._socketId, 'sock');
     }
-    assert.equal((await sql({}, {}))[0], null, 'no token: answered, nothing sent');
+    assert.equal((await sql({ queryType: 'kpi-summary' }, null))[0], null, 'no token: answered, nothing sent');
 });
 test('time bounds: timestamps, or the action is refused', async () => {
     const at = (params) => gate(cmd('llm.freeform', token(), { _req: { type: 'command', action: 'llm.freeform', requestId: 'r', token: token(), payload: { params } } }));

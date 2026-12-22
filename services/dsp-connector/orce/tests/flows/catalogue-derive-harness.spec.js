@@ -15,13 +15,18 @@ const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runNode } = require('../harness/run-node.js');
+const harness = require('../harness/run-node.js');
+
+// The token node in front (dsp-cat-service-token) has its own tests: service-token.spec.js.
+const AUTH = { access_token: 'service-token', user: 'did:web:org-a.example:services:dsp-connector' };
+const runNode = (flow, id, opts) => harness.runNode(flow, id, id === 'dsp-cat-derive-fn'
+    ? Object.assign({}, opts, { msg: Object.assign({ trinoAuth: AUTH }, opts.msg) }) : opts);
 
 const CAT_FLOW = '../flows/facis-dsp-catalogue.json';
 
 // Overlay fixture copied from the committed source so it can't drift from
 // the real catalogue (same approach as dsp-data-trino-harness.spec.js).
-const TMP_DATASETS_FILE = path.join(os.tmpdir(), 'catalogue-derive-harness-datasets.json');
+const TMP_DATASETS_FILE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dsp-')), 'catalogue-derive-harness-datasets.json');
 const REAL_DATASETS_FILE = path.join(__dirname, '../../config/datasets.json');
 const OVERLAY = JSON.parse(fs.readFileSync(REAL_DATASETS_FILE, 'utf8'));
 
@@ -30,13 +35,11 @@ before(() => {
 });
 
 after(() => {
-    fs.rmSync(TMP_DATASETS_FILE, { force: true });
+    fs.rmSync(path.dirname(TMP_DATASETS_FILE), { recursive: true, force: true });
 });
 
 function baseEnv(overrides) {
     return Object.assign({
-        DSP_TRINO_USER: 'admin',
-        DSP_TRINO_PASSWORD: 'x',
         DSP_TRINO_CATALOG: 'fap-iotai-stackable',
         DSP_DATASETS_PATH: TMP_DATASETS_FILE
     }, overrides || {});

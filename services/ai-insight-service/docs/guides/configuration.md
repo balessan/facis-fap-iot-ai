@@ -64,15 +64,14 @@ Important defaults from `config/default.yaml`:
 
 - `AI_INSIGHT_TRINO__HOST`
 - `AI_INSIGHT_TRINO__PORT`
-- `AI_INSIGHT_TRINO__USER`
-- `AI_INSIGHT_TRINO__OIDC_TOKEN_URL`
-- `AI_INSIGHT_TRINO__OIDC_CLIENT_ID`
-- `AI_INSIGHT_TRINO__OIDC_CLIENT_SECRET`
-- `AI_INSIGHT_TRINO__OIDC_USERNAME`
-- `AI_INSIGHT_TRINO__OIDC_PASSWORD`
-- `AI_INSIGHT_TRINO__OIDC_SCOPE`
+- `FACIS_SERVICE_TOKEN_URL`
+- `FACIS_SERVICE_BAO_ADDR`
+- `FACIS_SERVICE_BAO_ROLE`
+- `FACIS_SERVICE_KEY`
+- `FACIS_SERVICE_CREDENTIAL_FILE`
+- `FACIS_SERVICE_K8S_TOKEN_FILE`
+  (the service's own login, no password: `services/service-identity/README.md`)
 - `AI_INSIGHT_TRINO__HTTP_SCHEME` — `http` (dev) or `https` (cluster)
-- `AI_INSIGHT_TRINO__OIDC_VERIFY`
 - `AI_INSIGHT_TRINO__VERIFY` — `true`, `false`, or path to CA cert (e.g. `/app/certs/trino-ca.crt`)
 - `AI_INSIGHT_TRINO__REQUEST_TIMEOUT_SECONDS` — default `120`
 - `AI_INSIGHT_TRINO__CATALOG`
@@ -88,7 +87,7 @@ Important defaults from `config/default.yaml`:
 ### Policy and Rate Limiting
 
 - `AI_INSIGHT_AUTH__ISSUER`, `AI_INSIGHT_AUTH__JWKS_URL` — required: the token issuer and its JWKS (the guard: `<publicUrl>/` and `<publicUrl>/.well-known/jwks.json`)
-- `AI_INSIGHT_AUTH__ROLES_CLAIM` — dot path of the roles claim in the verified token; default `roles` (the guard's tokens), `realm_access.roles` for a Keycloak issuer
+- `AI_INSIGHT_AUTH__ROLES_CLAIM` — dot path of the roles claim in the verified token; default `roles` (the tokens of the realm `facis-wallet` and of the guard), `realm_access.roles` for another Keycloak realm
 
 - `AI_INSIGHT_POLICY__ENABLED`
 - `AI_INSIGHT_POLICY__AGREEMENT_HEADER`
