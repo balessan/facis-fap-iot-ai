@@ -40,11 +40,12 @@ test('columns the person may not read are NULL in the fixed queries, also when t
         _sql: 'SELECT hour, avg_price_eur_per_kwh, estimated_hourly_cost_eur FROM "gold"."net_grid_hourly"' } }))[0];
     assert.match((await run('data_scientist', policy))._sql, /avg_price_eur_per_kwh, estimated_hourly_cost_eur/);
     for (const client of [policy, async () => { throw new Error('down'); }]) {
-        assert.equal((await run('data_analyst', client))._sql, 'SELECT hour, CAST(NULL AS DOUBLE), CAST(NULL AS DOUBLE) FROM "gold"."net_grid_hourly"');
+        assert.equal((await run('data_analyst', client))._sql, 'SELECT hour, CAST(NULL AS DOUBLE) AS avg_price_eur_per_kwh, CAST(NULL AS DOUBLE) AS estimated_hourly_cost_eur FROM "gold"."net_grid_hourly"');
     }
     for (const [file, id, extra] of [[TAB('3-Trino-Query.json'), 'execute-trino-sql', { originalTrinoRequest: { recordDetails: { queryType: 'kpi-summary' } } }], [TAB('2-LLM-Router.json'), 'build-trino-sql', { trinoQuery: {} }]]) {
         const sql = result(await runNode(file, id, { env: {}, msg: { trinoAuth: { access_token: 'PERSON', user: 'u' }, _hiddenColumns: ['estimated_hourly_cost_eur'], ...extra } }))[0];
-        assert.ok(!/estimated_hourly_cost_eur/.test(sql.payload) && /CAST\(NULL AS DOUBLE\)/.test(sql.payload), id);
+        assert.ok(!/estimated_hourly_cost_eur/.test(sql.payload.replace(/ AS estimated_hourly_cost_eur/g, '')) && /CAST\(NULL AS DOUBLE\)/.test(sql.payload), id);
+        assert.equal(sql.headers['X-Trino-Catalog'], 'fap-iotai-stackable');
         assert.equal(sql.headers.Authorization, 'Bearer PERSON');
     }
 });
@@ -76,4 +77,27 @@ test('free question: the model is reached only through the policy', async () => 
         const no = await ask(answer);
         assert.equal(no[0], null); assert.match(no[1]._result.errors.action, code);
     }
+});
+
+test('free question: text only, never in the name of the system; no SQL in the time bounds', async () => {
+    const f = TAB('2-LLM-Router.json'), ask = async (payload) => result(await runNode(f, 'fetch-trino-context', { env: {}, msg: { _req: { payload } } }));
+    assert.deepEqual(nodes(f).get('fetch-trino-context').wires, [['keycloak-token-request'], ['link-response-llm']]);
+    assert.ok((await ask({ userQuestion: 'q', conversationContext: [{ role: 'assistant', content: 'a' }], params: { start_ts: '2026-03-01T00:00:00Z', end_ts: '2026-03-02T00:00:00Z' } }))[0]);
+    for (const bad of [{}, { userQuestion: [{ type: 'text', text: 'x'.repeat(100000) }] }, { userQuestion: 'q', conversationContext: 'x' }, { userQuestion: 'q', conversationContext: [{ role: 'system', content: 'a' }] },
+        { userQuestion: 'q', conversationContext: [{ role: 'user', content: [{ text: 'a' }] }] }, { userQuestion: 'q', params: { start_ts: "2026-01-01') OR (1=1", end_ts: '2026-03-02T00:00:00Z' } }]) {
+        const out = await ask(bad);
+        assert.equal(out[0], null); assert.equal(out[1]._result.ok, false);
+    }
+});
+
+test('Trino answers in pages: all are read, and a hidden cost is not a cost of 0', async () => {
+    const columns = ['hour', 'net_grid_kw', 'estimated_hourly_cost_eur'].map((name) => ({ name }));
+    const pages = { p2: { columns, data: [['h1', 2, null]], nextUri: 'p3' }, p3: { data: [['h0', 4, null]] } };
+    const read = async (file, id, more) => result(await runNode(file, id, { env: {}, msg: { payload: { nextUri: 'p2' }, statusCode: 200, trinoAuth: { access_token: 't', user: 'u' }, _trinoFetch: async (u) => pages[u], ...more } }));
+    const c = (await read(TAB('2-LLM-Router.json'), 'parse-trino-response')).trinoContext;
+    assert.equal(c.dataPoints, 2); assert.equal(c.summary.avgNetGrid, '3.00'); assert.equal(c.summary.avgCost, 'N/A');
+    const r = await read(TAB('3-Trino-Query.json'), 'format-trino-result', { _fap: true, trinoQueryType: 'x' });
+    assert.equal(r._result.data.data.length, 2);
+    const no = await read(TAB('3-Trino-Query.json'), 'format-trino-result', { _fap: true, _trinoFetch: async () => ({ error: { message: 'Access Denied' } }) });
+    assert.equal(no._result.ok, false);
 });

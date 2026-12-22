@@ -38,7 +38,11 @@ const visible = async (column) => {
 (async () => {
     const seen = await Promise.all(COLUMNS.map(visible));
     msg._hiddenColumns = COLUMNS.filter((c, i) => !seen[i]);
-    if (typeof msg._sql === 'string') msg._sql = msg._hiddenColumns.reduce((s, c) => s.replace(new RegExp('\\b' + c + '\\b', 'g'), 'CAST(NULL AS DOUBLE)'), msg._sql);
+    if (typeof msg._sql === 'string') {
+        // a column this person may not read is NULL; in a select list it keeps its name
+        msg._sql = (msg._hiddenColumns || []).reduce((s, c) => s.replace(new RegExp('((?:SELECT|,)\\s*)?\\b' + c + '\\b', 'g'),
+            (m, lead, at, all) => (lead || '') + 'CAST(NULL AS DOUBLE)' + (lead && /^\s*(,|FROM\b)/.test(all.slice(at + m.length)) ? ' AS ' + c : '')), msg._sql);
+    }
     msg.trinoAuth = { access_token: own.access_token, user: own.user, source: 'person' };
     node.send([msg, null]);
 })();
