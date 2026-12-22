@@ -2,7 +2,7 @@
 # Apache APISIX — REST data-access interface of the lakehouse (SRS §6.3.4
 # "Interface for REST protocol: API-Gateway (Apache Apisix)"; CR Flow D /
 # FR-IAM-009 "APISIX routes"). Standalone (declarative) mode: no etcd, routes
-# hot-reloaded from the ConfigMap-mounted apisix.yaml.
+# loaded at start from the ConfigMap-mounted apisix.yaml (a change needs a restart).
 #
 # Traffic: Browser/machine client -> ingress-nginx (TLS 1.3, /lakehouse) ->
 # facis-apisix:9080 -> openid-connect validates the Keycloak bearer token ->
@@ -82,7 +82,8 @@ data:
           route_id: "$route_id"
           remote_addr: "$remote_addr"
         timeout: 5
-  # Standalone route table (hot-reloaded every second).
+  # Standalone route table. Mounted with subPath: a change does NOT reach a running pod,
+  # restart the deployment.
   apisix.yaml: |
     routes:
       - id: lakehouse-data
@@ -254,6 +255,9 @@ data:
             timeout: 5
         upstream:
           type: roundrobin
+          # The connector waits up to 100 s for Trino (DSP_TRINO_TIMEOUT_SECONDS);
+          # the default of 60 s would cut its answer off.
+          timeout: { connect: 10, send: 60, read: 115 }
           nodes:
             "facis-dsp-connector-orce.orce.svc.cluster.local:1880": 1
     #END
@@ -323,7 +327,7 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: { drop: [ALL] }
           volumeMounts:
-            - { name: config, mountPath: /usr/local/apisix/conf/config.yaml, subPath: config.yaml, readOnly: true }  # subPath: ConfigMap updates do NOT reach the pod; restart to reload config.yaml
+            - { name: config, mountPath: /usr/local/apisix/conf/config.yaml, subPath: config.yaml, readOnly: true }  # subPath: ConfigMap updates do NOT reach the pod; restart to load either file
             - { name: config, mountPath: /usr/local/apisix/conf/apisix.yaml, subPath: apisix.yaml, readOnly: true }
             - { name: logs, mountPath: /usr/local/apisix/logs }
           resources:

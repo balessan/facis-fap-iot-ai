@@ -208,6 +208,11 @@ dsp:
     url: https://212.132.83.150:8443
     catalog: fap-iotai-stackable
     user: admin
+    # -- How long the connector waits for a query in all. Past it, /api/data answers
+    #    504 data_source_timeout and the catalogue keeps its current entries. Stay below
+    #    the read timeouts of the proxies in front: 115 s in infrastructure/apisix,
+    #    120 s in infrastructure/ingress. Not above 0 and below 115: 100, with a warning.
+    timeoutSeconds: 100
     # -- Must match the live cluster's trino-users Secret password (see
     #    infrastructure/lakehouse/setup_nifi.py's TRINO_PASSWORD).
     #    Left blank by default — set via --set or a values override file,
