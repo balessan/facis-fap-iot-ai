@@ -24,7 +24,7 @@ if (a && a.remembered) {
     flow.set('guardAttempts', attempts);
     const sessions = flow.get('guardSessions') || {};
     if (a.sessionId && sessions[a.sessionId]) { delete sessions[a.sessionId]; flow.set('guardSessions', sessions); }
-    node.log(JSON.stringify({ event: 'guard.login.refused', reason: r.reason, counted: false, client_id: a.appClient, remembered: true }));
+    node.log(JSON.stringify({ event: 'guard.login.refused', at: new Date().toISOString(), correlationId: (msg._guard || {}).cid, reason: r.reason, counted: false, client_id: a.appClient, remembered: true }));
     msg._guard.restartUrl = a.requestUrl;
     msg.method = 'DELETE';
     msg.url = (cfg && cfg.hydraAdmin) + '/admin/oauth2/auth/sessions/login?sid=' + encodeURIComponent(a.sessionId || '');
@@ -36,7 +36,11 @@ if (a && a.remembered) {
 if (a) {
     a.busy = false;
     a.status = 'refused';
-    a.message = 'The login was refused. Check that you presented a valid role credential for this application.';
+    const hl = g.holder && (flow.get('guardLockouts') || {})['holder:' + g.holder];
+    if (r.countsAsFailure) a.message = 'The login was refused. Check that you presented a valid role credential for this application.';
+    else if (hl && hl.until > now) a.message = 'Too many failed attempts. Logins are paused for a while.';
+    // not the user's doing: their credential may be fine
+    else a.message = 'Your credential could not be checked: the login service is temporarily unavailable. Try again in a few minutes.';
     flow.set('guardAttempts', attempts);
 }
 if (cfg && cfg.ok && r.countsAsFailure) {
@@ -52,7 +56,7 @@ if (cfg && cfg.ok && r.countsAsFailure) {
             l.until = now + cfg.lockout.seconds * 1000;
             l.failures = [];
             locked = true;
-            node.log(JSON.stringify({ event: 'guard.lockout.set', key: k.split(':')[0], until: new Date(l.until).toISOString() }));
+            node.log(JSON.stringify({ event: 'guard.lockout.set', at: new Date().toISOString(), correlationId: (msg._guard || {}).cid, key: k.split(':')[0], until: new Date(l.until).toISOString() }));
         }
         locks[k] = l;
     }
@@ -61,7 +65,7 @@ if (cfg && cfg.ok && r.countsAsFailure) {
     }
     flow.set('guardLockouts', locks);
 }
-node.log(JSON.stringify({ event: 'guard.login.refused', reason: r.reason, counted: r.countsAsFailure, client_id: a && a.appClient }));
+node.log(JSON.stringify({ event: 'guard.login.refused', at: new Date().toISOString(), correlationId: (msg._guard || {}).cid, reason: r.reason, counted: r.countsAsFailure, client_id: a && a.appClient }));
 
 msg.statusCode = 200;
 msg.headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };

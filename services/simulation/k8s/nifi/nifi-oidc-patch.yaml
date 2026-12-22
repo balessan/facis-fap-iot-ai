@@ -16,6 +16,11 @@
 # roles onto policies in authorizers.xml for the other roles. The `roles` claim
 # alone grants nothing.
 #
+# With an older nifi-operator (25.11) `authorization.standard` does not exist: the
+# API server drops it and singleUser stays. Leave it out there, and admit only
+# administrators to facis-nifi in the login policy deployment data. Check with:
+#   kubectl explain nificluster.spec.clusterConfig.authorization
+#
 # The OAuth2 client `facis-nifi` must be registered on the guard
 # (services/guard/helm/facis-guard/values.yaml): confidential, scope "openid
 # email" (NiFi requests openid + email hardcoded), redirect URI
@@ -24,7 +29,8 @@
 # writes the port, 443 included: behind the cluster ingress <port> is 443
 # (https://<nifi-host>:443/...), and a proxy path prefix goes into both. The
 # guard matches both exactly. Allowed roles in the login policy deployment
-# data: administrator/operator.
+# data: administrator; also operator, but only where the operator supports
+# authorization.standard (above) and authorizers.xml limits what an operator may do.
 #
 # Apply:
 #   kubectl apply -f infrastructure/stackable/guard-oidc-authenticationclass.yaml

@@ -263,6 +263,13 @@ guard_store=("${store[@]}"
        --set externalSecrets.loginProvider.remoteKey=guard/login)
 lint   guard "${guard[@]}" "${guard_secrets[@]}"
 render guard "${guard[@]}" "${guard_secrets[@]}"
+render guard-scope "${guard[@]}" "${guard_secrets[@]}" --set existingSecrets.clients=guard-clients --set-json \
+  'clients=[{"clientId":"plain","redirectUris":["https://a.example.org/"]},{"clientId":"facis-nifi","confidential":true,"scope":"openid email","redirectUris":["https://b.example.org/"]}]' \
+  && { scopes="$(grep -o 'scope\\":\\"[a-z ]*' "${tmp}/guard-scope.yaml" | cut -d'"' -f3 | sort -u | paste -sd, -)"
+       if [ "${scopes}" = "openid,openid email" ]; then ok "guard-scope: a client's own scope is registered"
+       else fail "guard-scope: scopes '${scopes}', expected 'openid,openid email'"; fi; }
+refused guard-scope-list "scope must be one string" "${guard[@]}" "${guard_secrets[@]}" --set-json \
+  'clients=[{"clientId":"plain","scope":["openid","email"],"redirectUris":["https://a.example.org/"]}]'
 render guard-no-block "${guard[@]}" "${guard_secrets[@]}" "${no_block[@]}"
 lint   guard-store "${guard[@]}" "${guard_store[@]}"
 render guard-store "${guard[@]}" "${guard_store[@]}" \
@@ -273,6 +280,11 @@ render guard-store-hydra-only "${guard[@]}" "${guard_secrets[@]}" "${store[@]}" 
 render guard-example "${guard[@]}" -f "${root}/${path}/values-icam.example.yaml" \
   && from_store guard-example check-facis-guard-hydra check-facis-guard-postgres check-facis-guard-login
 [ -f "${tmp}/guard-example.yaml" ] && all_from ClusterSecretStore/openbao guard-example
+for t in 0 -1 0.5 ten null; do
+  refused "guard-timeout-${t}" "must be a whole number of seconds" "${guard[@]}" "${guard_secrets[@]}" --set "loginProvider.requestTimeoutSeconds=${t}"
+done
+render guard-no-decision-log "${guard[@]}" "${guard_secrets[@]}" --set policyEngine.decisionLog=false \
+  && { if grep -q 'log-mask\|decision_logs' "${tmp}/guard-no-decision-log.yaml"; then fail "guard-no-decision-log: the log or its check is still on"; else ok "guard-no-decision-log: no log, no check"; fi; }
 refused guard-store-no-name "externalSecrets.secretStoreRef.name is required" \
   "${guard[@]}" "${guard_secrets[@]}" --set externalSecrets.enabled=true --set externalSecrets.hydra.remoteKey=guard/hydra
 refused guard-store-no-key "externalSecrets.enabled needs a remoteKey" \
@@ -313,6 +325,10 @@ dsp_store=("${store[@]}"
        --set externalSecrets.orceAdmin.remoteKey=dsp/orce-admin)
 lint   dsp-connector "${dsp_secrets[@]}"
 render dsp-connector "${dsp_secrets[@]}"
+# a pod reads its secrets at start: a changed admin token must change the pod template
+pod_sums() { helm template check "${root}/${path}" "${dsp_secrets[@]}" --set "dedicatedOrce.adminToken=$1" -s templates/orce-deployment.yaml | grep checksum/ ; }
+if [ "$(pod_sums one)" != "$(pod_sums two)" ]; then ok "dsp-connector: a changed admin token restarts the pod"
+else fail "dsp-connector: a changed admin token does not restart the pod"; fi
 render dsp-connector-no-block "${dsp_secrets[@]}" "${no_block[@]}"
 lint   dsp-connector-store "${dsp_store[@]}"
 render dsp-connector-store "${dsp_store[@]}" \
@@ -454,6 +470,17 @@ refused platform-secrets-open-store "at least one namespace allowed to use the s
 chart network-policies infrastructure/networkpolicy/chart
 lint   network-policies -f "${root}/infrastructure/networkpolicy/values-local.yaml"
 render network-policies -f "${root}/infrastructure/networkpolicy/values-local.yaml"
+
+# --- audit log stack (no store mode: an existingSecret) ----------------------------
+chart logging infrastructure/logging/chart
+logging=(--set publicUrl=https://logs.example.org --set grafana.existingSecret=facis-logs)
+lint   logging "${logging[@]}"
+render logging "${logging[@]}" && read_by_workload logging facis-logs
+render logging-oidc "${logging[@]}" --set grafana.oidc.enabled=true --set grafana.oidc.issuer=https://identity.example.org/realms/facis
+refused logging-http "publicUrl must be https" --set publicUrl=http://logs.example.org --set grafana.existingSecret=facis-logs
+refused logging-no-secret "grafana.existingSecret is required" --set publicUrl=https://logs.example.org
+refused logging-no-issuer "grafana.oidc.issuer is required" "${logging[@]}" --set grafana.oidc.enabled=true
+refused logging-no-namespace "collect.namespaces is empty" "${logging[@]}" --set-json 'collect.namespaces=[]'
 
 # --- every chart of the repository has a section above ---------------------------
 for found in "${root}"/services/*/helm/*/Chart.yaml "${root}"/infrastructure/*/chart/Chart.yaml; do

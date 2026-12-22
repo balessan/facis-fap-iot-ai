@@ -19,7 +19,17 @@ const STATUS_URI = 'https://issuer.spec.local/api/status/1';
 const b64u = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
 const sha256 = (s) => crypto.createHash('sha256').update(s, 'ascii').digest('base64url');
 const pub = (k) => { const j = k.publicKey.export({ format: 'jwk' }); return { kty: j.kty, crv: j.crv, x: j.x, y: j.y }; };
-const newKey = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+// Not the key objects of generateKeyPairSync: on Node 20, exporting one as JWK can
+// block for ever when the garbage collector runs during the export.
+const newKey = () => {
+    const der = crypto.generateKeyPairSync('ec', {
+        namedCurve: 'P-256',
+        privateKeyEncoding: { type: 'pkcs8', format: 'der' },
+        publicKeyEncoding: { type: 'spki', format: 'der' }
+    });
+    const privateKey = crypto.createPrivateKey({ key: der.privateKey, type: 'pkcs8', format: 'der' });
+    return { privateKey, publicKey: crypto.createPublicKey(privateKey) };
+};
 function signJwt(header, payload, key) {
     const input = b64u(header) + '.' + b64u(payload);
     return input + '.' + crypto.sign('sha256', Buffer.from(input), { key: key.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');

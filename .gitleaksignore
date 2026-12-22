@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Accepted test fixtures, for the secret-scan CI job. A fingerprint is bound to its commit: new ones
+# belong on the line itself (gitleaks:allow).
+# - a dummy ES256 JWT with an invalid signature, in the commit that added the logging pipeline test
+1235ce96eb60d502643cd449952402e1f6369733:infrastructure/logging/tests/pipeline.sh:jwt:37

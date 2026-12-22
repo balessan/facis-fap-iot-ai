@@ -206,6 +206,9 @@ Reported as
    issuer's side: the PCM Cloud run on 2026-12-09 shows the role credential
    with its claims selectively disclosable once the test issuer passes a
    disclosure frame to the signer (see [PCM Cloud result](#pcm-cloud-result)).
+   The test issuer in this repository does so since 2026-12-21, for `name`,
+   `email`, `org_did` and `roles`: the login asks for the last two only, so
+   `name` and `email` stay in the wallet.
 2. **"Could not verify" in walt.id.** walt.id looks up the status list
    token's key from its `iss`, which is the list's URL (statuslist-service#17).
    The guard reads the status list itself, so revocation is still enforced at
@@ -268,8 +271,8 @@ The runs drove the wallet through its API and its web UI.
   headers, which the gateway overwrites; without a token the answer is 401.
 - **With an issuer that sends disclosures** (2026-12-09): a version of the
   local test issuer that passes a disclosure frame to the signer
-  (`disclosureFrame`, one line, on the test host only, not in this
-  repository) issues the role credential with its five claims selectively
+  (`disclosureFrame`, then on the test host only; `issuer.js` now has one,
+  finding 1) issues the role credential with its five claims selectively
   disclosable. The web UI then presents it, and the verifier receives only
   the claims the query asks for.
 - **Login through the guard** (2026-12-09): with the guard deployed on the test

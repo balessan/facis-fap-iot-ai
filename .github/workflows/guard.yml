@@ -23,6 +23,7 @@ permissions:
 jobs:
   login-provider:
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # a stuck test would run for 6 hours
     steps:
       - uses: actions/checkout@v6
 

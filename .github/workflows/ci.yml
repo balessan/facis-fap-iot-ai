@@ -117,6 +117,7 @@ jobs:
 
   test-orce-flows:
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # a stuck test would run for 6 hours
     steps:
       - uses: actions/checkout@v6
 
@@ -199,6 +200,7 @@ jobs:
 
   test-ai-insight-orce:
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # a stuck test would run for 6 hours
     defaults:
       run:
         working-directory: services/ai-insight-service/orce
@@ -226,6 +228,7 @@ jobs:
 
   test-ai-insight-ui:
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # a stuck test would run for 6 hours
     defaults:
       run:
         working-directory: services/ai-insight-ui/ui/app

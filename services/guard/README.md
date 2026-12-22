@@ -45,9 +45,14 @@ login (Keycloak mode): [docs/keycloak-broker.md](docs/keycloak-broker.md).
 
 Refusals caused by the presentation count as failures: five within 15 minutes lock the client
 address and the holder out for 15 minutes. Failures of the platform (verifier, status list or
-policy engine unavailable) do not count. `GET /guard/admin/lockouts` lists the lockouts and
+policy engine unavailable) do not count; the guard waits 10 seconds for each answer
+(`loginProvider.requestTimeoutSeconds`), then says that the login is temporarily unavailable. `GET /guard/admin/lockouts` lists the lockouts and
 `DELETE /guard/admin/lockouts?key=...` lifts one (bearer admin token, inside the cluster only).
-Every decision is logged as a JSON line without credential content.
+Every decision is logged as a JSON line without credential content. The events of one login share
+a `correlationId`, which the policy engine's decision log repeats as `input.correlation_id`. A login
+that ends without a verdict is logged as `guard.login.unfinished`: when the verifier refuses a
+presentation, it may tell the wallet only, so after 30 seconds the login page says so and offers to
+start again.
 
 ## Remembered login (single sign-on)
 
@@ -104,6 +109,10 @@ creates a presentation request differs. `loginProvider.verifier.api` selects it:
    opa build infrastructure/opa/bundle <deployment-data-dir> -o bundle.tar.gz
    kubectl -n <ns> create configmap facis-policy-bundle --from-file=bundle.tar.gz
    ```
+   **Upgrading**: rebuild the bundle and replace this ConfigMap before the chart. The policy engine
+   logs its decisions by default, and the bundle's log mask keeps the tokens out of that log. With an
+   older bundle the pod stops in its `log-mask` init container (`undefined`), and the running one
+   stays in place. `policyEngine.decisionLog=false` turns the log, and this check, off.
 2. **Secrets.** Either let the chart render them from values (`hydra.systemSecret`,
    `postgres.password`, `loginProvider.adminToken`), or create them and name them in
    `existingSecrets` (keys in `values.yaml`), or take them from a secret store with
