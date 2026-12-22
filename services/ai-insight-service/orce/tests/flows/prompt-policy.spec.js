@@ -57,3 +57,17 @@ test("prompts are counted per person, also when made together", async () => {
     await Promise.all([1, 2, 3].map(() => ask("energy", says({ allow: true }, calls), { globalCtx })));
     assert.deepEqual(calls.map(([, i]) => i.prompts_last_minute).sort(), [0, 1, 2]);
 });
+
+test('a model that does not answer is logged with its reason, without prompt, answer or key', async () => {
+    for (const [file, id] of [['ai-insight-anomaly.json', 'fn_run_anomaly_exec_finish'], ['ai-insight-energy-summary.json', 'fn_run_energy_exec_finish'], ['ai-insight-city-status.json', 'fn_run_city_exec_finish']]) {
+        const run = async (statusCode, payload) => {
+            const r = await runNode(path.join(__dirname, '../../flows', file), id, { env: {}, globalCtx: new Map(), msg: { statusCode, payload, _authCorrelationId: 'cid-1',
+                _anomalyComputed: { llmModel: 'm1' }, _energyComputed: { llmModel: 'm1' }, _cityComputed: { llmModel: 'm1' } } });
+            return r.warnings.map((w) => { try { return JSON.parse(w); } catch (e) { return {}; } }).filter((e) => e.event === 'ai_insight.llm_failed');
+        };
+        const [e] = await run(429, { error: { code: 'credit_balance_exhausted', message: 'SECRET' } });
+        assert.equal(e.http, 429, file); assert.equal(e.code, 'credit_balance_exhausted'); assert.equal(e.correlationId, 'cid-1'); assert.ok(!JSON.stringify(e).includes('SECRET'));
+        assert.equal((await run(200, { choices: [{ message: { content: 'SECRET, not JSON' } }] }))[0].code, 'unusable_answer');
+        assert.equal((await run(200, { choices: [{ message: { content: JSON.stringify({ summary: 's', key_findings: ['a'], recommendations: ['b'] }) } }] })).length, 0);
+    }
+});

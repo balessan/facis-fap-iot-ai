@@ -101,3 +101,14 @@ test('Trino answers in pages: all are read, and a hidden cost is not a cost of 0
     const no = await read(TAB('3-Trino-Query.json'), 'format-trino-result', { _fap: true, _trinoFetch: async () => ({ error: { message: 'Access Denied' } }) });
     assert.equal(no._result.ok, false);
 });
+
+test('schemas.list and schemas.describe answer', async () => {
+    const http = require('node:http');
+    const srv = http.createServer((req, res) => res.end(JSON.stringify(req.method === 'POST' ? { nextUri: `http://127.0.0.1:${srv.address().port}/p2` } : { columns: [{ name: 'a' }], data: [['c', 'gold', 't']] })));
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    try {
+        const r = result(await runNode(FLOW('schemas.json'), 'fn_schemas_run', { env: { AI_INSIGHT_TRINO__HTTP_SCHEME: 'http', AI_INSIGHT_TRINO__HOST: '127.0.0.1', AI_INSIGHT_TRINO__PORT: String(srv.address().port) },
+            msg: { _sql: 'SELECT 1', _shape: 'list', trinoAuth: { access_token: 'PERSON', user: 'u' } } }));
+        assert.equal(JSON.stringify(r._result), JSON.stringify({ ok: true, data: { tables: [{ catalog: 'c', schema: 'gold', table: 't' }], count: 1 } }));
+    } finally { srv.close(); }
+});
