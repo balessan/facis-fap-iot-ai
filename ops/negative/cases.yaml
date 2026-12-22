@@ -1769,7 +1769,7 @@ cases:
       - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
         test: "outgoing calls: the certificates of Keycloak and Trino are checked"
     gap:
-      reason: the password grant (service account credentials) and the Trino queries go out with rejectUnauthorized false, and the KPI broadcast uses a tls-config with verifyservercert false
+      reason: the KPI broadcast uses a tls-config with verifyservercert false (the four data flows check certificates since FR-IAM-008)
       owner: ai-insight-ui
 
   - id: NEG-AI-042

@@ -244,9 +244,16 @@ test('deploy endpoint: the token is compared in constant time',
 
 // --- the UI's own calls ------------------------------------------------------------
 
-for (const file of ['analytics.json', 'data-products.json', 'schemas.json', 'smart-city.json', '5-KPI-Broadcast.json']) {
-    test('outgoing calls: the certificates of Keycloak and Trino are checked — ' + file,
-        { todo: 'NEG-AI-041: the Keycloak password grant and the Trino queries are sent without checking the certificate' }, () => {
+// the four data flows check certificates since the services log in with their credential;
+// the KPI broadcast still has a tls-config that does not
+for (const [file, opts] of [
+    ['analytics.json', {}],
+    ['data-products.json', {}],
+    ['schemas.json', {}],
+    ['smart-city.json', {}],
+    ['5-KPI-Broadcast.json', { todo: 'NEG-AI-041: the KPI broadcast uses a tls-config with verifyservercert false' }],
+]) {
+    test('outgoing calls: the certificates of Keycloak and Trino are checked — ' + file, opts, () => {
             const p = file.includes('KPI') ? TAB(file) : SUB(file);
             const nodes = JSON.parse(fs.readFileSync(p, 'utf8'));
             assert.doesNotMatch(JSON.stringify(nodes.map((n) => n.func || '')), /rejectUnauthorized: false/);
