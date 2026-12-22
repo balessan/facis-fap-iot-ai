@@ -27,6 +27,28 @@ spec:
         runAsNonRoot: true
         runAsUser: 1000
         seccompProfile: { type: RuntimeDefault }
+      {{- if .Values.policyEngine.decisionLog }}
+      initContainers:
+        # The decision log prints each decision's input: without the bundle's mask it would
+        # hold the callers' tokens. A bundle built before the mask existed stops here.
+        - name: log-mask
+          image: "{{ .Values.policyEngine.image.repository }}:{{ .Values.policyEngine.image.tag }}"
+          imagePullPolicy: {{ .Values.policyEngine.image.pullPolicy }}
+          args:
+            - eval
+            - --fail
+            - --format=raw
+            - --bundle
+            - /bundle/bundle.tar.gz
+            - 'data.system.log.mask[{"op": "upsert", "path": "/input/request/headers", "value": {}}] with input as {"input": {"request": {"headers": {"authorization": "x"}}}}'
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: bundle, mountPath: /bundle, readOnly: true }
+          resources: {{ toJson .Values.policyEngine.resources }}
+      {{- end }}
       containers:
         - name: opa
           image: "{{ .Values.policyEngine.image.repository }}:{{ .Values.policyEngine.image.tag }}"
@@ -36,6 +58,9 @@ spec:
             - --server
             - --addr=0.0.0.0:8181
             - --log-level=info
+            {{- if .Values.policyEngine.decisionLog }}
+            - --set=decision_logs.console=true
+            {{- end }}
             - --bundle
             - /bundle/bundle.tar.gz
           ports:

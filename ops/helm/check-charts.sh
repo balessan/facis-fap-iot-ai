@@ -280,6 +280,11 @@ render guard-store-hydra-only "${guard[@]}" "${guard_secrets[@]}" "${store[@]}" 
 render guard-example "${guard[@]}" -f "${root}/${path}/values-icam.example.yaml" \
   && from_store guard-example check-facis-guard-hydra check-facis-guard-postgres check-facis-guard-login
 [ -f "${tmp}/guard-example.yaml" ] && all_from ClusterSecretStore/openbao guard-example
+for t in 0 -1 0.5 ten null; do
+  refused "guard-timeout-${t}" "must be a whole number of seconds" "${guard[@]}" "${guard_secrets[@]}" --set "loginProvider.requestTimeoutSeconds=${t}"
+done
+render guard-no-decision-log "${guard[@]}" "${guard_secrets[@]}" --set policyEngine.decisionLog=false \
+  && { if grep -q 'log-mask\|decision_logs' "${tmp}/guard-no-decision-log.yaml"; then fail "guard-no-decision-log: the log or its check is still on"; else ok "guard-no-decision-log: no log, no check"; fi; }
 refused guard-store-no-name "externalSecrets.secretStoreRef.name is required" \
   "${guard[@]}" "${guard_secrets[@]}" --set externalSecrets.enabled=true --set externalSecrets.hydra.remoteKey=guard/hydra
 refused guard-store-no-key "externalSecrets.enabled needs a remoteKey" \

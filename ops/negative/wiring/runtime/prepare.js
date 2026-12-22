@@ -36,7 +36,7 @@ if (service === 'guard') {
     if (!fs.existsSync(path.join(DATA, 'settings.base.js'))) fs.renameSync(path.join(DATA, 'settings.js'), path.join(DATA, 'settings.base.js'));
     fs.writeFileSync(path.join(DATA, 'settings.js'),
         "module.exports = Object.assign({}, require('./settings.base.js'), {\n" +
-        '    functionExternalModules: true,\n    httpAdminRoot: false\n});\n');
+        '    functionExternalModules: true,\n    httpRequestTimeout: 10000,\n    httpAdminRoot: false\n});\n');
 } else if (service === 'connector') {
     const mods = '/negsuite/runtime/modules';
     addModule('pg', '0.0.1', path.join(mods, 'pg'));

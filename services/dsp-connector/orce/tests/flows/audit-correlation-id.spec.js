@@ -47,12 +47,24 @@ const prep = flow.find((n) => n.id === 'dsp-iam-prep');
 const emit = flow.find((n) => n.id === 'dsp-iam-emit-event');
 
 test('dsp-iam-prep takes the correlation id from the X-Correlation-Id header and echoes it back', () => {
-    assert.match(prep.func, /msg\._iamCorrelationId = reqHeaders\['x-correlation-id'\]/);
+    assert.match(prep.func, /reqHeaders\['x-correlation-id'\]/);
     assert.match(prep.func, /X-Correlation-Id/);
 });
 
 test('the audit event carries no token material', () => {
     for (const field of ['token', 'jwt', 'authorization', 'vp_token', 'presentation']) {
         assert.ok(!new RegExp(`\\b${field}\\b`).test(emit.func.replace(/correlationId/g, '')), `event node must not log ${field}`);
+    }
+});
+
+test('dsp-iam-prep keeps a caller id that looks like one, and replaces any other', async () => {
+    const cid = async (value) => {
+        const headers = value === undefined ? {} : { 'x-correlation-id': value };
+        const r = await runNode(FLOW, 'dsp-iam-prep', { env: {}, msg: { req: { headers } } });
+        return [].concat(...r.sent, r.result).filter(Boolean)[0]._iamCorrelationId;
+    };
+    assert.equal(await cid('req_1.a-B'), 'req_1.a-B');
+    for (const bad of [undefined, '', 'a b', 'x'.repeat(65), 'a\n{"event":"forged"}', 'eyJhbGciOi~x']) {
+        assert.match(await cid(bad), /^[0-9a-f-]{36}$/, String(bad));
     }
 });

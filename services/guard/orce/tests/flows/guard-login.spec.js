@@ -345,7 +345,10 @@ test('status list: bit set (revoked) is refused, bit clear asks the login policy
     r = await checkList(c, m, statusList(4));   // another index revoked, ours clear
     assert.ok(r.result[0]);
     assert.equal(r.result[0].url, ENV.GUARD_POLICY_URL);
-    deq(JSON.parse(r.result[0].payload).input, { org_did: ORG, roles: ['data_analyst'], issuer: ISSUER, client_id: 'facis-ai-insight-ui' });
+    const { correlation_id: cid, ...claims } = JSON.parse(r.result[0].payload).input;
+    deq(claims, { org_did: ORG, roles: ['data_analyst'], issuer: ISSUER, client_id: 'facis-ai-insight-ui' });
+    assert.equal(cid, m._guard.cid, 'the decision log finds the login');
+    assert.match(cid, /^[0-9a-f-]{36}$/);
 });
 
 test('status list: the signer is looked up at the issuer, on an allowed origin only', async () => {
@@ -552,9 +555,19 @@ test('lockout: platform failures are not counted', async () => {
     const c = await configured();
     for (let i = 0; i < 6; i++) {
         const s = await startLogin(c);
-        await run(c, 'guard-refuse', { _guard: { attemptId: s.id, refusal: { reason: 'policy engine unavailable', countsAsFailure: false } } });
+        const r = await run(c, 'guard-refuse', { _guard: { attemptId: s.id, refusal: { reason: 'policy engine unavailable', countsAsFailure: false } } });
+        assert.match(r.result[0].payload.message, /temporarily unavailable/);
+        assert.doesNotMatch(r.result[0].payload.message, /valid role credential/, 'the user is not blamed');
     }
     deq(c.flowCtx.get('guardLockouts') || {}, {});
+});
+
+test('lockout: a locked holder is told so, not that the service is down', async () => {
+    const c = await configured();
+    c.flowCtx.set('guardLockouts', { ['holder:' + HOLDER]: { failures: [], until: Date.now() + 60000 } });
+    const s = await startLogin(c);
+    const r = await run(c, 'guard-refuse', { _guard: { attemptId: s.id, holder: HOLDER, refusal: { reason: 'holder locked out after repeated failures', countsAsFailure: false } } });
+    assert.match(r.result[0].payload.message, /Too many failed attempts/);
 });
 
 test('admin lockouts: disabled without a token, bearer required, list and lift', async () => {
@@ -1014,4 +1027,43 @@ test('remember: a restart goes only to the authorization endpoint, and fails clo
     r.end.statusCode = 500; r.end.payload = {};
     const back = await run(c, 'guard-session-restart', r.end);
     assert.equal(back.result[1]._guardError.code, 502);
+});
+
+test('audit: one correlation id per login, in every event, down to the consent', async () => {
+    const c = await configured();
+    const s = await startLogin(c);
+    const cid = c.flowCtx.get('guardAttempts')[s.id].cid;
+    assert.match(cid, /^[0-9a-f-]{36}$/);
+    const p = await poll(c, s.id, { status: 'presentation-rejected' }, 409);
+    assert.equal(p.refused._guard.cid, cid);
+    const r = await run(c, 'guard-refuse', p.refused);
+    const e = r.logs.map((l) => JSON.parse(l)).find((x) => x.event === 'guard.login.refused');
+    assert.equal(e.correlationId, cid);
+    assert.ok(!Number.isNaN(Date.parse(e.at)));
+});
+
+test('audit: every event of the guard carries a time and a correlation id', () => {
+    const nodes = require(FLOW).filter((n) => n.type === 'function');
+    const events = nodes.flatMap((n) => n.func.match(/\{ event: 'guard\.[^']+',[^\n]*/g) || []);
+    assert.ok(events.length > 10);
+    for (const e of events) assert.match(e, /^\{ event: '[^']+', at: new Date\(\)\.toISOString\(\), correlationId: /, e);
+});
+
+test('audit: a login that ends without a verdict is logged when it expires', async () => {
+    const c = await configured();
+    const s = await startLogin(c);
+    const a = c.flowCtx.get('guardAttempts')[s.id];
+    a.expires = Date.now() - 1;
+    const r = await run(c, 'guard-status-start', req({ attempt: s.id }));
+    const e = r.logs.map((l) => JSON.parse(l)).find((x) => x.event === 'guard.login.unfinished');
+    deq([e.correlationId, e.reason], [a.cid, 'expired']);
+    // the page keeps polling: the event is not repeated
+    const again = await run(c, 'guard-status-start', req({ attempt: s.id }));
+    deq(again.logs, []);
+    deq(again.result[1].payload, { state: 'expired' });
+});
+
+test('login page: the hint about a refusal only the wallet saw starts hidden', async () => {
+    const s = await startLogin(await configured());
+    assert.match(s.page.payload, /<p id="hint" hidden>/);
 });

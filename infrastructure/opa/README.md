@@ -47,6 +47,15 @@ participant roles never pass the user-facing packages.
 - **Provider-default roles are ignored.** Roles a token carries that are not in the vocabulary
   (for example an identity provider's `offline_access`) are filtered out, not treated as a deny.
 
+## Decision log
+
+The guard's chart runs OPA with its decision log on the console (`policyEngine.decisionLog`).
+`bundle/system/log/mask.rego` keeps tokens, cookies and signed link queries out of it. Of a gateway
+decision, the log keeps: the request's method, scheme, host, port, path and correlation id; the
+addresses in `input.var` (server and client); OPA's own fields (`requested_by`, the decision id, the
+time); and the decision (`allow`, `reason`, `result`). The other policies are asked with claims
+only: organisation, roles, purpose and the resource, never a name or an email.
+
 ## Deployment data
 
 Who may vouch for which organisation, and which roles each application accepts, depend on the
