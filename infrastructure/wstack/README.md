@@ -10,6 +10,8 @@ installation and test run targets the same release.
   [eclipse-xfsc/deployment](https://github.com/eclipse-xfsc/deployment), with
   its sha256 digest. The first line records the `deployment` commit it was
   built from.
+- `wstack-images.cluster.lock.tsv` is the same for an installation on a cluster,
+  with PCM Cloud ([Two locks](#two-locks)).
 - `mirror-wstack-images.sh` regenerates the lock from a `deployment` commit,
   and can copy the pinned images and charts to another registry.
   `list-images.py` is its helper that lists the images of rendered charts.
@@ -25,7 +27,21 @@ own revision (`tag: main` in its values), so an Argo CD install follows that
 branch, not this file. Use the lock to check what runs (`--cluster`), to
 notice when the published tags move (`--registry`), and as the list to mirror.
 
+## Two locks
+
+| Lock | `deployment` commit | For |
+|---|---|---|
+| `wstack-images.lock.tsv` | `55e28aa` | The local W-Stack ([`local/`](local/README.md)), whose scripts are written for that commit's charts |
+| `wstack-images.cluster.lock.tsv` | `01f9e93` | An installation on a cluster with Helm, PCM Cloud included. The verifier is 1.4.2, and the status list service is 1.6.0 instead of the chart's 1.5.0 |
+
+The status list service 1.6.0 writes the status bits in the order of the IETF
+format, 1.5.0 in the reverse order. The guard and the connectors must be set to
+the same order (`statusListBitOrder`: `lsb` with 1.6.0, `msb` with 1.5.0), or a
+revoked credential passes.
+
 ## Status of this baseline
+
+This section is about `wstack-images.lock.tsv`.
 
 The pinned versions are the latest ones we know of, not a release agreed for a
 running installation. They come from `deployment` commit `55e28aa`, the
@@ -67,7 +83,8 @@ and the offering bootstrap.
 
 Not covered by the lock:
 
-- Keycloak and PCM Cloud, which are not part of the `ocm-wstack` ApplicationSet.
+- Keycloak and PCM Cloud, which are not part of the `ocm-wstack` ApplicationSet
+  (the cluster lock has PCM Cloud).
 - What other ApplicationSets install: the XFSC Kubernetes operator (the pods
   carry `inject.xfsc.io/enabled`), NATS, OpenBao and the External Secrets
   Operator, and the databases (Cassandra, Postgres).
@@ -106,6 +123,18 @@ that are not in the lock (NATS, Cassandra...) are only listed.
 infrastructure/wstack/mirror-wstack-images.sh --ref <deployment commit>
 python3 infrastructure/wstack/check-baseline.py --expect-deployment <deployment commit>
 ```
+
+The cluster lock (its global values only make PCM Cloud's charts render):
+
+```bash
+infrastructure/wstack/mirror-wstack-images.sh --ref <deployment commit> --appset ocm-wstack \
+  --path 'PCM Cloud/Account Service' --path 'PCM Cloud/Api Proxy' --path 'PCM Cloud/Web UI' \
+  --set global.domain=example.org --set global.tenantId=wallet --set status-list-service.image.tag=1.6.0 \
+  --lock infrastructure/wstack/wstack-images.cluster.lock.tsv
+python3 infrastructure/wstack/check-baseline.py --lock infrastructure/wstack/wstack-images.cluster.lock.tsv
+```
+
+`--registry` and `--cluster` also take `--lock`.
 
 Without `--apply` the script only writes the lock. Review its diff like a
 dependency upgrade. If a chart fails to build or render, it stops without

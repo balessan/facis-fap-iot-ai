@@ -321,6 +321,8 @@ the W-Stack's node keeps its address.
 | `up.sh` fails at the pin check | The `deployment` clone isn't at the lock's commit: check it out (see step 0). |
 | Containers fail at random, "too many open files" | `fs.inotify.max_user_instances` is too low (see step 0). |
 | The did:web document can't be fetched from inside the cluster | CoreDNS has no entry for the tenant host, or the local CA isn't trusted. Re-run `up.sh`; its did:web and CA steps are idempotent. |
+| The universal resolver answers 500 for a `did:web` identifier, or pods refuse the tenant host's certificate | The resolver's truststore (`wstack-local-cacerts`, namespace `infrastructure`) or the W-Stack's CA bundle (`wstack-local-ca`, tenant namespace) is empty or stale. Re-run `up.sh`: it writes both again and restarts the pods that changed. |
+| Verifying a presentation fails with "unable to verify the first certificate", from the signer's crypto engine | The signer checks the issuer's certificate itself, and its pod started before the CA bundle was right. Check that `wstack-local-ca` holds a PEM bundle, then `kubectl -n <tenant namespace> rollout restart deploy/signer`. |
 
 ## Remove it
 

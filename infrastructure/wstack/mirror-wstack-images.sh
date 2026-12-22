@@ -14,6 +14,7 @@
 # sha256-<digest>.sig tags the deployment repo's Kyverno policy verifies) are not copied.
 #
 # Usage: infrastructure/wstack/mirror-wstack-images.sh [--ref main] [--appset ocm-wstack]... [--path 'PCM Cloud/*']...
+#                                         [--set KEY=VALUE]... (values a chart needs to render, given to every chart)
 #                                         [--lock infrastructure/wstack/wstack-images.lock.tsv] [--apply --target REGISTRY/PREFIX]
 # Needs: bash, git, helm (v3.8+ or v4), skopeo, python3 with PyYAML. Runs on Linux and macOS.
 # Exits non-zero, without writing the lock, if any chart fails to build or render.
@@ -25,6 +26,7 @@ REPO=https://github.com/eclipse-xfsc/deployment.git
 REF=main
 APPSETS=()
 EXTRA_PATHS=()
+SETS=()
 HERE=$(cd "$(dirname "$0")" && pwd)
 LOCK="$HERE/wstack-images.lock.tsv"
 APPLY=false
@@ -35,6 +37,7 @@ while [ $# -gt 0 ]; do
     --ref) REF=$2; shift 2 ;;
     --appset) APPSETS+=("$2"); shift 2 ;;
     --path) EXTRA_PATHS+=("$2"); shift 2 ;;
+    --set) SETS+=(--set-string "$2"); shift 2 ;;
     --lock) LOCK=$2; shift 2 ;;
     --apply) APPLY=true; shift ;;
     --target) TARGET=${2%/}; shift 2 ;;
@@ -95,7 +98,7 @@ for d in c.get("dependencies") or []:
     r = d.get("repository", "")
     if r.startswith("oci://"): print(f"chart\t{r[6:].rstrip('/')}/{d['name']}:{d['version']}\t{sys.argv[2]}")
 EOF
-  if helm template probe "$dst" >"$WORK/out.yaml" 2>"$WORK/tpl.log"; then
+  if helm template probe "$dst" ${SETS[@]+"${SETS[@]}"} >"$WORK/out.yaml" 2>"$WORK/tpl.log"; then
     python3 "$HERE/list-images.py" "$WORK/out.yaml" \
       | while IFS= read -r img; do printf 'image\t%s\t%s\n' "$img" "$rel"; done >>"$WORK/refs.tsv"
   else
