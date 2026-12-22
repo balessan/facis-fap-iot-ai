@@ -125,15 +125,16 @@ k -n "$ns" create secret generic pcm-cloud-account-service-postgres-credentials 
 k -n "$ns" create secret generic openbao-connection \
     --from-literal=VAULT_ADDR=http://openbao.security.svc.cluster.local:8200 --from-literal=VAULT_TOKEN=local \
     --dry-run=client -o yaml | k apply -f -
-k -n infrastructure get secret postgres-postgres-superuser -o jsonpath='{.data.password}' | base64 -d > "$state_dir/pg-superuser-pw"
-chmod 600 "$state_dir/pg-superuser-pw"
-psql_stdin() { # psql_stdin <sql-file>: superuser password and SQL on stdin only
-    { cat "$state_dir/pg-superuser-pw"; echo; cat "$1"; } | k -n infrastructure exec -i postgres-1 -- psql -U postgres -v ON_ERROR_STOP=0
-}
-printf "CREATE USER accountservice WITH PASSWORD '%s';\nALTER USER accountservice WITH PASSWORD '%s';\n" "$(cat "$state_dir/db-pw")" "$(cat "$state_dir/db-pw")" > "$state_dir/user.sql"
-psql_stdin "$state_dir/user.sql" >/dev/null 2>&1 || true
-printf "CREATE DATABASE pcm_cloud_account_service OWNER accountservice;\n" > "$state_dir/db.sql"
-psql_stdin "$state_dir/db.sql" >/dev/null 2>&1 || true
+# SQL on stdin only: psql in the database pod logs in as postgres through the local socket
+# (no password asked), so nothing but SQL may go to its input, and a password never does
+rm -f "$state_dir/pg-superuser-pw" # left by earlier versions of this script
+psql_in() { k -n infrastructure exec -i postgres-1 -- psql -U postgres -v ON_ERROR_STOP=1 -q; }
+{ echo "DO \$\$ BEGIN CREATE USER accountservice; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;"
+  printf "ALTER USER accountservice WITH PASSWORD '%s';\n" "$(cat "$state_dir/db-pw")"; } | psql_in >/dev/null
+psql_in >/dev/null <<'SQL'
+SELECT 'CREATE DATABASE pcm_cloud_account_service OWNER accountservice'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'pcm_cloud_account_service')\gexec
+SQL
 
 echo "== NATS network policy exception (local only)"
 k -n infrastructure apply -f - <<EOF
