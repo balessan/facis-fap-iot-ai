@@ -47,8 +47,8 @@ events="$(cat <<EOF
 {"event":"test.nocid"}
 {"event":"test.tokencid","correlationId":"${token}"}
 {"event":"test.badcid","correlationId":"a b"}
-{"queryId":"q1","context":{"user":"svc","traceToken":"cid-trino"},"metadata":{"queryState":"FINISHED"},"ioMetadata":{"inputs":[]},"createTime":"t0","endTime":"t1","plan":"dropped"}
-{"queryId":"q2","context":{"user":"svc","traceToken":"cid-other\"},{\"x"},"metadata":{"queryState":"FINISHED"},"ioMetadata":{"inputs":[]},"createTime":"t0","endTime":"t1"}
+{"context":{"user":"svc","traceToken":"cid-trino"},"metadata":{"queryId":"q1","queryState":"FINISHED"},"ioMetadata":{"inputs":[]},"createTime":"t0","endTime":"t1","plan":"dropped"}
+{"context":{"user":"svc","traceToken":"cid-other\"},{\"x"},"metadata":{"queryId":"q2","queryState":"FINISHED"},"ioMetadata":{"inputs":[]},"createTime":"t0","endTime":"t1"}
 {"event":"not a name","correlationId":"cid-badname"}
 {"event":"a: 1\\n  b: {\\"nonce\\": \\"n\\"}","correlationId":"cid-multiline"}
 plain text that is not an event
