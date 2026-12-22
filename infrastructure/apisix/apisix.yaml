@@ -66,12 +66,14 @@ data:
       - serverless-post-function
       - limit-count
       - proxy-rewrite
+      - serverless-pre-function
+      - request-id
       - http-logger
     plugin_attr:
       http-logger:
-        # FR-IAM-010 audit events — point at the existing log stack's HTTP
-        # intake at deploy time. NEVER log the Authorization header.
-        uri: "http://facis-log-intake.orce.svc.cluster.local:8080/apisix"
+        # FR-IAM-010 audit events, to the HTTP intake of infrastructure/logging
+        # (one JSON event per line). NEVER log the Authorization header.
+        uri: "http://facis-logs-collector.logging.svc.cluster.local:3500/loki/api/v1/raw"
         # APISIX 3.13 http-logger has no include_req_headers_except: an explicit
         # log_format with only safe fields, so tokens/cookies are never logged.
         log_format:
@@ -80,7 +82,7 @@ data:
           status: "$status"
           latency: "$request_time"
           route_id: "$route_id"
-          remote_addr: "$remote_addr"
+          remote_addr: "$http_x_real_ip"
         timeout: 5
   # Standalone route table. Mounted with subPath: a change does NOT reach a running pod,
   # restart the deployment.
@@ -239,20 +241,48 @@ data:
           # URL params pass through untouched).
           proxy-rewrite:
             regex_uri: ["^/lakehouse/data/(.*)$", "/api/data/$1"]
+          # A correlation id is an identifier: anything else a caller sends there is
+          # dropped before request-id (which would keep and log it), and replaced.
+          serverless-pre-function:
+            _meta: { priority: 12100 }   # request-id has 12015: this one runs first
+            phase: rewrite
+            functions:
+              - |
+                return function(conf, ctx)
+                  -- not core.request.header: it keeps a copy of the headers, where request-id
+                  -- then adds the id as X-Correlation-Id; the policy engine's log, read by the
+                  -- collector, needs the lower-case name the other headers have
+                  local cid = ngx.req.get_headers()["x-correlation-id"]
+                  if cid and (type(cid) ~= "string" or #cid > 64 or cid:find("[^%w._-]")) then
+                    ngx.req.clear_header("X-Correlation-Id")
+                  end
+                end
+          # The request's correlation id: the caller's, or a new one. The policy
+          # engine and the connector receive it, and log it too.
+          request-id:
+            header_name: "X-Correlation-Id"
           # FR-IAM-010: every request emits a structured JSON audit event
           # (method, uri, status, latency, route id) to the log stack.
           http-logger:
-            uri: "http://facis-log-intake.orce.svc.cluster.local:8080/apisix"
+            uri: "http://facis-logs-collector.logging.svc.cluster.local:3500/loki/api/v1/raw"
             # APISIX 3.13 http-logger has no include_req_headers_except: an explicit
             # log_format with only safe fields, so tokens/cookies are never logged.
+            concat_method: new_line
             log_format:
+              event: "gateway.request"
+              correlationId: "$http_x_correlation_id"
+              at: "$time_iso8601"
               method: "$request_method"
               uri: "$uri"
               status: "$status"
               latency: "$request_time"
               route_id: "$route_id"
-              remote_addr: "$remote_addr"
+              # the ingress controller's address is $remote_addr: the caller's is in X-Real-IP
+              remote_addr: "$http_x_real_ip"
             timeout: 5
+            # the collector can restart without losing the events of that minute
+            max_retry_count: 12
+            retry_delay: 5
         upstream:
           type: roundrobin
           # The connector waits up to 100 s for Trino (DSP_TRINO_TIMEOUT_SECONDS);
@@ -399,6 +429,11 @@ spec:
         - ipBlock: { cidr: 0.0.0.0/0 }
       ports:
         - { port: 443 }
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: logging }
+      ports:
+        - { port: 3500 }   # facis-logs-collector (audit events)
     # In-cluster OIDC issuer (the guard, PR #27): allow egress to the
     # namespace where the guard is deployed and to its HTTP port. Adjust the
     # namespace label and port to the deploy-time `discovery` value above.
