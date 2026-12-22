@@ -37,16 +37,26 @@ case "$ctx" in
 esac
 k() { kubectl --context "$ctx" "$@"; }
 
+# local passwords are generated on first run and kept OUTSIDE the repository
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/facis-pcm-local"
+mkdir -p "$state_dir" && chmod 700 "$state_dir"
+gen_pw() { # gen_pw <name> -> prints the password, creating the file if missing
+    local f="$state_dir/$1"
+    if [ ! -f "$f" ]; then openssl rand -hex 24 > "$f" && chmod 600 "$f"; fi
+    cat "$f"
+}
+kc_admin_pw="$(gen_pw keycloak-admin)"
+db_pw="$(gen_pw accountservice-db)"
+printf '%s' "$kc_admin_pw" > "$state_dir/keycloak-admin.new" && mv "$state_dir/keycloak-admin.new" "$state_dir/keycloak-admin" 2>/dev/null || true
+chmod 600 "$state_dir/keycloak-admin" "$state_dir/accountservice-db"
+
 echo "== namespace $ns"
 k create ns "$ns" --dry-run=client -o yaml | k apply -f -
 
 echo "== keycloak"
+printf '%s' "$kc_admin_pw" > "$state_dir/kc-admin-pw"
+k -n "$ns" create secret generic pcm-keycloak-admin --from-file=password="$state_dir/kc-admin-pw" --dry-run=client -o yaml | k apply -f -
 k -n "$ns" apply -f - <<EOF
-apiVersion: v1
-kind: Secret
-metadata: { name: pcm-keycloak-admin, namespace: $ns }
-type: Opaque
-stringData: { password: admin-local-pcm }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -81,7 +91,7 @@ pkill -f "port-forward svc/pcm-keycloak $kc_port" 2>/dev/null || true
 nohup kubectl --context "$ctx" -n "$ns" port-forward svc/pcm-keycloak "$kc_port:8080" >/tmp/pcm-kc-pf.log 2>&1 </dev/null &
 sleep 3
 kc="http://localhost:$kc_port"
-token="$(curl -s -X POST "$kc/realms/master/protocol/openid-connect/token" -d 'grant_type=password&client_id=admin-cli&username=admin&password=admin-local-pcm' | jq -r .access_token)"
+token="$(curl -s -X POST "$kc/realms/master/protocol/openid-connect/token" -d 'grant_type=password&client_id=admin-cli&username=admin' --data-urlencode "password@$state_dir/kc-admin-pw" | jq -r .access_token)"
 curl -s -X POST "$kc/admin/realms" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
   -d "{\"realm\":\"$tenant\",\"enabled\":true,\"registrationAllowed\":true}" -o /dev/null
 curl -s -X POST "$kc/admin/realms/$tenant/clients" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
@@ -109,18 +119,21 @@ for c in "Account Service" "Api Proxy" "Configuration Service" "Web UI"; do
 done
 
 echo "== local secrets + DB"
+printf 'accountservice' > "$state_dir/db-user"; printf '%s' "$db_pw" > "$state_dir/db-pw"
 k -n "$ns" create secret generic pcm-cloud-account-service-postgres-credentials \
-    --from-literal=username=accountservice --from-literal=password=localpass --dry-run=client -o yaml | k apply -f -
+    --from-file=username="$state_dir/db-user" --from-file=password="$state_dir/db-pw" --dry-run=client -o yaml | k apply -f -
 k -n "$ns" create secret generic openbao-connection \
     --from-literal=VAULT_ADDR=http://openbao.security.svc.cluster.local:8200 --from-literal=VAULT_TOKEN=local \
     --dry-run=client -o yaml | k apply -f -
-pw="$(k -n infrastructure get secret postgres-postgres-superuser -o jsonpath='{.data.password}' | base64 -d)"
-k -n infrastructure exec postgres-1 -- env PGPASSWORD="$pw" psql -U postgres \
-    -c "CREATE USER accountservice WITH PASSWORD 'localpass';" 2>/dev/null || \
-    k -n infrastructure exec postgres-1 -- env PGPASSWORD="$pw" psql -U postgres \
-    -c "ALTER USER accountservice WITH PASSWORD 'localpass';"
-k -n infrastructure exec postgres-1 -- env PGPASSWORD="$pw" psql -U postgres \
-    -c "CREATE DATABASE pcm_cloud_account_service OWNER accountservice;" 2>/dev/null || true
+k -n infrastructure get secret postgres-postgres-superuser -o jsonpath='{.data.password}' | base64 -d > "$state_dir/pg-superuser-pw"
+chmod 600 "$state_dir/pg-superuser-pw"
+psql_stdin() { # psql_stdin <sql-file>: superuser password and SQL on stdin only
+    { cat "$state_dir/pg-superuser-pw"; echo; cat "$1"; } | k -n infrastructure exec -i postgres-1 -- psql -U postgres -v ON_ERROR_STOP=0
+}
+printf "CREATE USER accountservice WITH PASSWORD '%s';\nALTER USER accountservice WITH PASSWORD '%s';\n" "$(cat "$state_dir/db-pw")" "$(cat "$state_dir/db-pw")" > "$state_dir/user.sql"
+psql_stdin "$state_dir/user.sql" >/dev/null 2>&1 || true
+printf "CREATE DATABASE pcm_cloud_account_service OWNER accountservice;\n" > "$state_dir/db.sql"
+psql_stdin "$state_dir/db.sql" >/dev/null 2>&1 || true
 
 echo "== NATS network policy exception (local only)"
 k -n infrastructure apply -f - <<EOF
