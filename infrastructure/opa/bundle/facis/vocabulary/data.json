@@ -1,6 +1,8 @@
 {
   "comment": "Shared vocabulary of the FACIS policy bundle: roles, purposes and per-layer permissions. The rego reads it and never redefines it. Role and purpose values follow schemas/credentials/facis-common.schema.json. Loaded as data.facis.vocabulary.",
   "did_pattern": "^did:(web|key):[A-Za-z0-9._%:-]+$",
+  "holder_did_pattern": "^did:(web|key|jwk):[A-Za-z0-9._%:-]+$",
+  "comment_holder_did_pattern": "The DID of a person's wallet or of a service, as in Trino's user name (facis.trino). A wallet may use did:jwk; an organisation (did_pattern) may not.",
   "roles": [
     "administrator",
     "data_engineer",
@@ -65,6 +67,8 @@
     "comment_offers": "the negotiable offers and the dataset each one is for: the published DSP catalogue (services/dsp-connector/orce/config/datasets.json). An offer the connector derives from a new lakehouse table is denied until it is added here"
   },
   "lakehouse": {
+    "read_purposes": ["operations", "analytics", "research", "ai_insight"],
+    "comment_read_purposes": "The purposes that allow reading lakehouse data with a token (facis.lakehouse.request, facis.trino, facis.apisix); at least one must be in the purpose claim.",
     "restricted_tables": {
       "bronze.consumer": {
         "restricted_to": [
@@ -95,13 +99,14 @@
         },
         {
           "roles": [
-            "data_scientist"
+            "data_scientist",
+            "data_engineer"
           ],
           "predicate": ""
         }
       ]
     },
-    "comment_row_filters": "Row-level filters per table, key \"<layer>.<table>\": a list of {\"roles\": [...], \"org_did\": \"did:web:...\" (optional), \"predicate\": \"SQL WHERE fragment\"}. An empty list means table-level access only (no row filtering). Entries are matched against the caller's VERIFIED claims (roles, org_did); the predicate is applied by the data plane (Trino WHERE), never taken from the client. TC-GOV-001: gold.net_grid_hourly carries two role-scoped date windows mirroring the two DSP-negotiated ODRL contracts (see .contracts): data_analyst reads H1 2026, operator reads from 2026-10-01, data_scientist (AI Insight role) reads the full table within the column policy.",
+    "comment_row_filters": "Row-level filters per table, key \"<layer>.<table>\": a list of {\"roles\": [...], \"org_did\": \"did:web:...\" (optional), \"predicate\": \"SQL WHERE fragment\"}. An empty list means table-level access only (no row filtering). Entries are matched against the caller's VERIFIED claims (roles, org_did); the predicate is applied by the data plane (Trino WHERE), never taken from the client. TC-GOV-001: gold.net_grid_hourly carries two role-scoped date windows mirroring the two DSP-negotiated ODRL contracts (see .contracts): data_analyst reads H1 2026, operator reads from 2026-10-01, data_scientist (AI Insight role) reads the full table within the column policy; data_engineer too: the lakehouse jobs and the connectors read the table under this role. Another organisation keeps only data_analyst and operator (facis.lakehouse.roles_for).",
     "column_policy": {
       "gold.net_grid_hourly": {
         "default": [
@@ -127,6 +132,42 @@
       }
     },
     "comment_column_policy": "Per-table column allow-lists, key \"<layer>.<table>\": \"default\" applies when no role-specific entry matches; \"roles\" maps a role to the exact columns that role may read (column-level enforcement, TC-GOV-001). A table without an entry has no column restriction. The read decision returns the selected columns; the data plane projects exactly those in its SQL SELECT.",
+    "write": {
+      "roles": [
+        "data_engineer"
+      ],
+      "operations": {
+        "bronze": [
+          "InsertIntoTable"
+        ],
+        "silver": [
+          "CreateTable",
+          "InsertIntoTable",
+          "ShowCreateTable"
+        ],
+        "gold": [
+          "CreateTable",
+          "DropView",
+          "InsertIntoTable",
+          "ShowCreateTable"
+        ]
+      },
+      "maintenance": {
+        "procedures": [
+          "expire_snapshots",
+          "optimize",
+          "optimize_manifests"
+        ],
+        "properties": [
+          "extra_properties"
+        ],
+        "metadata_tables": [
+          "properties",
+          "snapshots"
+        ]
+      }
+    },
+    "comment_write": "What a registered service may change in Trino (facis.trino), with one of these roles and on the layers its registration lists (login_config.services[<DID>].lakehouse.write / .maintain). Trino's operation names. bronze only grows. The operations are those of infrastructure/lakehouse: MERGE and CREATE OR REPLACE TABLE AS on silver and gold, DROP VIEW when a gold view becomes a table, and the maintenance job's procedures, table properties and metadata tables.",
     "assets": {
       "dataset:facis:net-grid-hourly": {
         "layer": "gold",
@@ -242,7 +283,12 @@
       "data_scientist",
       "data_analyst"
     ],
-    "required_purpose": "ai_insight"
+    "required_purpose": "ai_insight",
+    "prompt_limits": {
+      "max_chars": { "administrator": 60000, "data_scientist": 60000, "data_analyst": 30000 },
+      "prompts_per_minute": 10
+    },
+    "comment_prompt_limits": "What may be sent to the language model: the longest prompt per role, in characters (the largest value of the caller's roles counts), and prompts per person and minute. Decided by facis.ai_insight.prompt on the measured size, just before the call."
   },
   "simulation": {
     "allowed_roles": [

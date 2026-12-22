@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Replays the decision fixtures against the policy bundle with `opa eval`,
 # without a server. Each fixture names a query (data path), an input and the
-# expected verdict ("allow" or "deny"). Exits non-zero if any fixture gets
-# another verdict.
+# expected verdict: "expect", "allow" or "deny"; or "expect_result", the exact
+# answer, for a query that returns something else (facis.trino's lists).
+# Exits non-zero if any fixture gets another verdict.
 #
 # Usage: infrastructure/opa/check-fixtures.sh            (from the repo root)
 # Needs: opa, jq.
@@ -22,11 +23,11 @@ total=0
 for fixture in "${here}"/fixtures/*.json; do
     name="$(basename "${fixture}" .json)"
     query="$(jq -r '.query' "${fixture}")"
-    expect="$(jq -r '.expect' "${fixture}")"
+    expect="$(jq -r 'if has("expect_result") then "result" else .expect end' "${fixture}")"
     total=$((total + 1))
 
     case "${expect}" in
-        allow | deny) ;;
+        allow | deny | result) ;;
         *) echo "FAIL  ${name}: expect must be allow or deny, not '${expect}'"; failed=$((failed + 1)); continue ;;
     esac
 
@@ -44,7 +45,9 @@ for fixture in "${here}"/fixtures/*.json; do
         failed=$((failed + 1))
         continue
     fi
-    if [ "$(jq -r '.allow' <<<"${decision}")" = "true" ]; then got=allow; else got=deny; fi
+    if [ "${expect}" = result ]; then
+        if jq -e --argjson got "${decision}" '.expect_result == $got' "${fixture}" >/dev/null; then got=result; else got="${decision}"; fi
+    elif [ "$(jq -r 'if type == "object" then .allow else . end' <<<"${decision}")" = "true" ]; then got=allow; else got=deny; fi
 
     if [ "${got}" = "${expect}" ]; then
         echo "ok    ${name}: ${got}"
