@@ -112,7 +112,8 @@ jobs:
         run: echo "\`${IMAGE}:${VERSION}@${DIGEST}\`" >> "${GITHUB_STEP_SUMMARY}"
 
   charts:
-    # after the images: a published chart never names an image that isn't there
+    # after the images: a chart is published only once its version's images are (two charts
+    # name ghcr.io in their values whatever the registry, see docs/ci-cd.md)
     needs: [version, images]
     runs-on: ubuntu-latest
     permissions:
