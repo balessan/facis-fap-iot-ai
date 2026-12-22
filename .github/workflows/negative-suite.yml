@@ -73,6 +73,7 @@ jobs:
 
   helpers:
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # a stuck test would run for 6 hours
     steps:
       - uses: actions/checkout@v6
 
@@ -111,6 +112,7 @@ jobs:
     # checked for a known gap's todo test that passes (ops/negative/closed-gaps.sh).
     # A failing test fails this job too; the other service's tests and the check still run.
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # a stuck test would run for 6 hours
     steps:
       - uses: actions/checkout@v6
 

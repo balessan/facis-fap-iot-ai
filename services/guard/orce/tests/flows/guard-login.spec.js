@@ -32,8 +32,19 @@ const ENV = {
 // the status lists of the test issuer are signed by its key
 const crypto = require('node:crypto');
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-const ISSUER_KEYS = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
-const OTHER_KEYS = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+// Not the key objects of generateKeyPairSync: on Node 20, exporting one as JWK can
+// block for ever when the garbage collector runs during the export.
+const newKeys = () => {
+    const der = crypto.generateKeyPairSync('ec', {
+        namedCurve: 'P-256',
+        privateKeyEncoding: { type: 'pkcs8', format: 'der' },
+        publicKeyEncoding: { type: 'spki', format: 'der' }
+    });
+    const privateKey = crypto.createPrivateKey({ key: der.privateKey, type: 'pkcs8', format: 'der' });
+    return { privateKey, publicKey: crypto.createPublicKey(privateKey) };
+};
+const ISSUER_KEYS = newKeys();
+const OTHER_KEYS = newKeys();
 const HOLDER = 'did:key:z6MkHolder';
 const ORG = 'did:web:org-a.example.org';
 const ISSUER = 'did:web:issuer.example.org';
@@ -670,7 +681,7 @@ test('lockout: a lockout in force is not lifted by a login of another attempt', 
 const nodeCrypto = require('node:crypto');
 function sdJwtPresentation(opts) {
     opts = opts || {};
-    const holderKey = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const holderKey = newKeys();
     const jwk = holderKey.publicKey.export({ format: 'jwk' });
     const signKey = opts.kbKey || holderKey.privateKey;
     const disc = (arr) => Buffer.from(JSON.stringify(arr)).toString('base64url');
@@ -718,7 +729,7 @@ const sdRefusals = [
     ['wrong nonce in the key binding', { kb: { nonce: 'other' } }, 'nonce'],
     ['wrong audience in the key binding', { kb: { aud: 'did:web:someone-else' } }, 'audience'],
     ['key binding over other disclosures', { kb: { sd_hash: 'AAAA' } }, 'cover the presented disclosures'],
-    ['key binding signed by another key', { kbKey: nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey }, 'not signed by the holder key'],
+    ['key binding signed by another key', { kbKey: newKeys().privateKey }, 'not signed by the holder key'],
     ['a disclosure the issuer did not commit to', { extraDisclosures: [Buffer.from(JSON.stringify(['x', 'roles', ['administrator']])).toString('base64url')] }, 'not committed'],
     ['no bound holder key', { issuer: { cnf: undefined } }, 'binds no holder key'],
     ['expired credential', { issuer: { exp: 1000 } }, 'expired'],
