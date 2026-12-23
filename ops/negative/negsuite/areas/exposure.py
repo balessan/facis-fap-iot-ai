@@ -50,9 +50,13 @@ def _gateway_404(ctx: Ctx, base: str, method: str):
     key = ("gateway_404", base, method)
     if key not in ctx.state:
         a = ctx.client().request(method, f"{base}/negative-suite-no-route-{secrets.token_hex(6)}")
-        # some gateways answer 403 for every path they do not publish
-        if a.status not in (403, 404):
-            raise RuntimeError(f"precondition: a path no route matches answers {a.status}, not 403 or 404")
+        # 404, or 403 for a gateway that answers 403 for every path it does not publish: only
+        # when the target says so, since the same 403 can also be a published route refused
+        host = urlsplit(base).hostname or ""
+        hosts_403 = {h.strip().lower() for h in str(ctx.target.get("GATEWAY_403_HOSTS", "")).split(",") if h.strip()}
+        expected = 403 if host.lower() in hosts_403 else 404
+        if a.status != expected:
+            raise RuntimeError(f"precondition: a path no route matches answers {a.status}, not {expected}")
         ctx.state[key] = a
     return ctx.state[key]
 

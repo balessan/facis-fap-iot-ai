@@ -112,3 +112,19 @@ test('schemas.list and schemas.describe answer', async () => {
         assert.equal(JSON.stringify(r._result), JSON.stringify({ ok: true, data: { tables: [{ catalog: 'c', schema: 'gold', table: 't' }], count: 1 } }));
     } finally { srv.close(); }
 });
+
+test('a query still running after the limit is cancelled, not followed for ever', async () => {
+    for (const [file, id, more] of [[TAB('2-LLM-Router.json'), 'parse-trino-response', {}], [TAB('3-Trino-Query.json'), 'format-trino-result', { _fap: true, trinoQueryType: 'x' }]]) {
+        const cancelled = [];
+        const r = result(await runNode(file, id, { env: { AI_INSIGHT_UI__TRINO_DEADLINE_MS: '30' }, msg: { payload: { nextUri: 'p' }, statusCode: 200, trinoAuth: { access_token: 't', user: 'u' },
+            _trinoFetch: async () => { await new Promise((ok) => setTimeout(ok, 10)); return { nextUri: 'p', data: [] }; }, _trinoCancel: (u) => cancelled.push(u), ...more } }));
+        assert.deepEqual(cancelled, ['p'], id);
+        if (id === 'format-trino-result') assert.equal(r._result.ok, false);
+    }
+});
+
+test('the hidden-column rewrite reads any case, and leaves a qualified or quoted name to Trino', async () => {
+    const run = async (sql) => result(await runNode(FLOW('analytics.json'), 'fn_analytics_service_token', { env: {}, msg: { _caller: caller('data_analyst'), _opaClient: policy, _sql: sql } }))[0]._sql;
+    assert.equal(await run('select hour, estimated_hourly_cost_eur from t'), 'select hour, CAST(NULL AS DOUBLE) AS estimated_hourly_cost_eur from t');
+    for (const sql of ['SELECT t.estimated_hourly_cost_eur FROM t', 'SELECT "estimated_hourly_cost_eur" FROM t']) assert.equal(await run(sql), sql);
+});
