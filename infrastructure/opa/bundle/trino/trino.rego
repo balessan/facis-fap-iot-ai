@@ -97,6 +97,21 @@ layer_open(layer) if layer in object.get(object.get(service, "lakehouse", {}), "
 roles_on(layer, table) := data.facis.lakehouse.roles_for(layer, table, caller.org, caller.roles) if {
 	identified
 	config.owner
+	not other_service
+}
+
+# another organisation's registered service (its connector, its jobs) on a table shared
+# with it: its roles, never administrator
+roles_on(layer, table) := [r | some r in caller.roles; r != "administrator"] if {
+	identified
+	config.owner
+	other_service
+	data.facis.lakehouse.shared_with(layer, table, caller.org)
+}
+
+other_service if {
+	is_service
+	not is_owner
 }
 
 # Only plain names: a name such as "net_grid_hourly$files" reaches the data or the

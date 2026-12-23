@@ -270,16 +270,22 @@ purpose_ok(purposes) if {
 lakehouse_owner := data.facis.lakehouse_config.owner
 
 # the roles that count on a table: all for the owner's own people and services; for
-# another organisation only on a shared table, and never as administrator. Without a
-# configured owner, the lakehouse serves one organisation: the login decides who that is.
+# another organisation's people only on a shared table, and only the read roles, whose
+# row filters carry the contracts' windows (data_engineer reads every row). Another
+# organisation's registered services: see roles_on in facis.trino. Without a configured
+# owner, the lakehouse serves one organisation: the login decides who that is.
+shared_read_roles := {"data_analyst", "operator"}
+
 roles_for(_, _, _, roles) := roles if not lakehouse_owner
 
 roles_for(_, _, org, roles) := roles if org == lakehouse_owner
 
-roles_for(layer, table, org, roles) := [r | some r in roles; r != "administrator"] if {
+roles_for(layer, table, org, roles) := [r | some r in roles; r in shared_read_roles] if {
 	org != lakehouse_owner
-	org in object.get(data.facis.lakehouse_config, "shared", {})[sprintf("%s.%s", [layer, table])]
+	shared_with(layer, table, org)
 }
+
+shared_with(layer, table, org) if org in object.get(data.facis.lakehouse_config, "shared", {})[sprintf("%s.%s", [layer, table])]
 
 default request := {"allow": false, "reason": "deny by default", "predicate": "", "columns": []}
 
