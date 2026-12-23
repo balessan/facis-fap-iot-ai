@@ -22,7 +22,8 @@ ACCEPTANCE_RESULTS=/path/to/results python3 -m pytest ops/acceptance/bdd -q -m T
 ```
 
 Without `ACCEPTANCE_RESULTS` every scenario is skipped, with that reason. CI runs them this way: it checks that
-the features parse and that every step has a definition, not a result. The results of a run are not kept in
+the features parse. Step definitions are only looked up once a scenario runs, so a missing one shows up with
+`ACCEPTANCE_RESULTS` set, not in CI. The results of a run are not kept in
 this repository; they go with the acceptance records, and `docs/icam/qa-report.md` summarises the last one.
 
 ## Target-cluster evidence harness (NF-10)
