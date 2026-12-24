@@ -205,7 +205,14 @@ matching_entries := [f |
 	some f in row_filter_entries(input.layer, input.table)
 	entry_role_ok(f)
 	entry_org_ok(f)
+	entry_caller_ok(f)
 ]
+
+# an entry with "callers" applies only to those kinds of caller: "service" is set by
+# facis.trino for a registered service, and forced to "person" for the gateway
+entry_caller_ok(f) if not "callers" in object.keys(f)
+
+entry_caller_ok(f) if object.get(input, "caller", "person") in f.callers
 
 # administrator takes precedence over any row-filter entry: full table, no
 # predicate (and no conflict error when the caller also carries another
@@ -294,7 +301,7 @@ request := {"allow": false, "reason": "no purpose for reading lakehouse data", "
 } else := {"allow": false, "reason": sprintf("%s.%s is not shared with the caller's organisation", [input.layer, input.table]), "predicate": "", "columns": []} if {
 	not roles_for(input.layer, input.table, object.get(input, "org_did", ""), input.roles)
 } else := d if {
-	d := enforce with input as object.union(input, {"roles": roles_for(input.layer, input.table, object.get(input, "org_did", ""), input.roles)})
+	d := enforce with input as object.union(input, {"roles": roles_for(input.layer, input.table, object.get(input, "org_did", ""), input.roles), "caller": "person"})
 }
 
 # --- combined enforcement ---------------------------------------------------

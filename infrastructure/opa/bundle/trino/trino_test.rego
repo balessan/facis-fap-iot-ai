@@ -129,18 +129,18 @@ test_analyst_metadata if {
 	not ask(analyst, "SelectFromColumns", sys("metadata", "materialized_views"))
 }
 
-test_engineer_all_rows if rows(engineer, table("gold", "net_grid_hourly")) == []
+# data_engineer reads every row only as a registered service, never as a person
+test_engineer_service_all_rows if rows(svc(org_x, "insight"), table("gold", "net_grid_hourly")) == []
+
+test_engineer_person_no_rows if rows(engineer, table("gold", "net_grid_hourly")) == no_rows
 
 test_administrator_all_rows if {
 	ask(admin, "SelectFromColumns", grid_all)
 	rows(admin, table("gold", "net_grid_hourly")) == []
 }
 
-test_scientist_no_rule_no_rows if {
-	who := person(org_x, "data_scientist")
-	not ask(who, "SelectFromColumns", grid)
-	rows(who, table("gold", "net_grid_hourly")) == no_rows
-}
+# data_scientist (AI Insight people) reads the full table, within the column policy
+test_scientist_all_rows if rows(person(org_x, "data_scientist"), table("gold", "net_grid_hourly")) == []
 
 test_people_never_write if {
 	every who in [admin, engineer, person(org_x, "administrator,data_engineer")] {

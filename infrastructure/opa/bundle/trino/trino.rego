@@ -58,6 +58,11 @@ identified if {
 	not is_service
 }
 
+# what the row filters see: a registered service, or a person
+default caller_kind := "person"
+
+caller_kind := "service" if service
+
 identified if service
 
 is_owner if {
@@ -135,6 +140,7 @@ verdict(t, columns) := d if {
 		"table": t.tableName,
 		"columns": columns,
 		"purpose": caller.purposes,
+		"caller": caller_kind,
 	}
 	data.facis.lakehouse.purpose_ok(caller.purposes)
 	d := data.facis.lakehouse.enforce with input as claims

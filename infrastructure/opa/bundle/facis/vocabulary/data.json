@@ -99,14 +99,22 @@
         },
         {
           "roles": [
-            "data_scientist",
+            "data_scientist"
+          ],
+          "predicate": ""
+        },
+        {
+          "roles": [
             "data_engineer"
+          ],
+          "callers": [
+            "service"
           ],
           "predicate": ""
         }
       ]
     },
-    "comment_row_filters": "Row-level filters per table, key \"<layer>.<table>\": a list of {\"roles\": [...], \"org_did\": \"did:web:...\" (optional), \"predicate\": \"SQL WHERE fragment\"}. An empty list means table-level access only (no row filtering). Entries are matched against the caller's VERIFIED claims (roles, org_did); the predicate is applied by the data plane (Trino WHERE), never taken from the client. TC-GOV-001: gold.net_grid_hourly carries two role-scoped date windows mirroring the two DSP-negotiated ODRL contracts (see .contracts): data_analyst reads H1 2026, operator reads from 2026-10-01, data_scientist (AI Insight role) reads the full table within the column policy; data_engineer too: the lakehouse jobs and the connectors read the table under this role. Another organisation keeps only data_analyst and operator (facis.lakehouse.roles_for).",
+    "comment_row_filters": "Row-level filters per table, key \"<layer>.<table>\": a list of {\"roles\": [...], \"org_did\": \"did:web:...\" (optional), \"predicate\": \"SQL WHERE fragment\"}. An empty list means table-level access only (no row filtering). Entries are matched against the caller's VERIFIED claims (roles, org_did); the predicate is applied by the data plane (Trino WHERE), never taken from the client. TC-GOV-001: gold.net_grid_hourly carries two role-scoped date windows mirroring the two DSP-negotiated ODRL contracts (see .contracts): data_analyst reads H1 2026, operator reads from 2026-10-01, data_scientist (AI Insight role) reads the full table within the column policy; data_engineer only as a registered service (\"callers\": [\"service\"], set by facis.trino, never by the caller): the lakehouse jobs and the connectors; a person with data_engineer gets no rows. Another organisation's people keep only data_analyst and operator (facis.lakehouse.roles_for). An entry without \"callers\" applies to people and services.",
     "column_policy": {
       "gold.net_grid_hourly": {
         "default": [
